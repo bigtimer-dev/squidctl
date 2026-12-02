@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SquidCtl
+Name[da]=SquidCtl
+Comment=Configure squid5090 presets, checkpoints, and engine variables
+Comment[da]=Konfigurér squid5090-forudindstillinger, modeller og motorvariabler
+Exec=squidctl
+Icon=squidctl
+Terminal=false
+Categories=Utility;Development;
+StartupWMClass=squidctl
