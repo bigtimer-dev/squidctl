@@ -27,6 +27,7 @@
   "Reset Defaults": "Nulstil standard",
   "Context & KV Cache": "Kontekst og KV-cache",
   "Context Length (CTX)": "Kontekstlængde (CTX)",
+  "Max Output Tokens (MAX_OUT)": "Maks. output-tokens (MAX_OUT)",
   "BasinKV Sparse Bulk KV (BASIN)": "BasinKV sparsom bulk-KV (BASIN)",
   "Dense Global KV Format (KV)": "Tæt global KV-format (KV)",
   "Local SWA KV Format (LOCAL_KV)": "Lokal SWA KV-format (LOCAL_KV)",

@@ -12,6 +12,7 @@ struct SquidConfig {
     QString prior = "auto";
 
     int ctx = 131072;
+    int maxOut = 65536;
     bool basin = true;
     QString kv = "wht_q4";
     QString localKv = "wht_q4";
@@ -31,8 +32,12 @@ struct SquidConfig {
     int dsparkRing = 16384;
     QString draftVocab = "auto";
     bool prefixStore = true;
+    int prefixCacheRamMb = 4096;
+    int prefixCacheDiskMb = 16384;
     bool vision = true;
     int imageMaxTokens = 1600;
+    int httpRecvTimeoutS = 10;
+    int httpSendTimeoutS = 30;
 
     bool operator==(const SquidConfig &o) const;
     bool operator!=(const SquidConfig &o) const { return !(*this == o); }
@@ -52,6 +57,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString prior READ prior WRITE setPrior NOTIFY configChanged)
 
     Q_PROPERTY(int ctx READ ctx WRITE setCtx NOTIFY configChanged)
+    Q_PROPERTY(int maxOut READ maxOut WRITE setMaxOut NOTIFY configChanged)
     Q_PROPERTY(bool basin READ basin WRITE setBasin NOTIFY configChanged)
     Q_PROPERTY(QString kv READ kv WRITE setKv NOTIFY configChanged)
     Q_PROPERTY(QString localKv READ localKv WRITE setLocalKv NOTIFY configChanged)
@@ -71,8 +77,12 @@ class Backend : public QObject {
     Q_PROPERTY(int dsparkRing READ dsparkRing WRITE setDsparkRing NOTIFY configChanged)
     Q_PROPERTY(QString draftVocab READ draftVocab WRITE setDraftVocab NOTIFY configChanged)
     Q_PROPERTY(bool prefixStore READ prefixStore WRITE setPrefixStore NOTIFY configChanged)
+    Q_PROPERTY(int prefixCacheRamMb READ prefixCacheRamMb WRITE setPrefixCacheRamMb NOTIFY configChanged)
+    Q_PROPERTY(int prefixCacheDiskMb READ prefixCacheDiskMb WRITE setPrefixCacheDiskMb NOTIFY configChanged)
     Q_PROPERTY(bool vision READ vision WRITE setVision NOTIFY configChanged)
     Q_PROPERTY(int imageMaxTokens READ imageMaxTokens WRITE setImageMaxTokens NOTIFY configChanged)
+    Q_PROPERTY(int httpRecvTimeoutS READ httpRecvTimeoutS WRITE setHttpRecvTimeoutS NOTIFY configChanged)
+    Q_PROPERTY(int httpSendTimeoutS READ httpSendTimeoutS WRITE setHttpSendTimeoutS NOTIFY configChanged)
 
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
@@ -103,6 +113,7 @@ public:
     QString prior() const { return m_cfg.prior; }
 
     int ctx() const { return m_cfg.ctx; }
+    int maxOut() const { return m_cfg.maxOut; }
     bool basin() const { return m_cfg.basin; }
     QString kv() const { return m_cfg.kv; }
     QString localKv() const { return m_cfg.localKv; }
@@ -122,8 +133,12 @@ public:
     int dsparkRing() const { return m_cfg.dsparkRing; }
     QString draftVocab() const { return m_cfg.draftVocab; }
     bool prefixStore() const { return m_cfg.prefixStore; }
+    int prefixCacheRamMb() const { return m_cfg.prefixCacheRamMb; }
+    int prefixCacheDiskMb() const { return m_cfg.prefixCacheDiskMb; }
     bool vision() const { return m_cfg.vision; }
     int imageMaxTokens() const { return m_cfg.imageMaxTokens; }
+    int httpRecvTimeoutS() const { return m_cfg.httpRecvTimeoutS; }
+    int httpSendTimeoutS() const { return m_cfg.httpSendTimeoutS; }
 
     bool dirty() const { return m_cfg != m_saved; }
     QString configPath() const { return m_configPath; }
@@ -140,6 +155,7 @@ public:
     void setUncensor(bool v);
     void setPrior(const QString &v);
     void setCtx(int v);
+    void setMaxOut(int v);
     void setBasin(bool v);
     void setKv(const QString &v);
     void setLocalKv(const QString &v);
@@ -156,8 +172,12 @@ public:
     void setDsparkRing(int v);
     void setDraftVocab(const QString &v);
     void setPrefixStore(bool v);
+    void setPrefixCacheRamMb(int v);
+    void setPrefixCacheDiskMb(int v);
     void setVision(bool v);
     void setImageMaxTokens(int v);
+    void setHttpRecvTimeoutS(int v);
+    void setHttpSendTimeoutS(int v);
 
     Q_INVOKABLE void applyPreset(const QString &presetId);
     Q_INVOKABLE void resetDefaults();
@@ -189,6 +209,7 @@ private:
 
     QString m_configPath;
     QString m_modelsDir;
+    QString m_repoPriorsDir;
     QString m_logPath;
     QString m_ensureScript;
     bool m_enablePolling = true;

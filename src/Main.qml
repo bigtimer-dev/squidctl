@@ -677,6 +677,38 @@ ApplicationWindow {
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
 
+                                    // Max Output Tokens (MAX_OUT)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Max Output Tokens (MAX_OUT)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Per-reply token cap (thinking + answer) · auto-detected by agents"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: "8K"; active: backend.maxOut === 8192; onClicked: backend.maxOut = 8192 }
+                                            OptionChip { label: "16K"; active: backend.maxOut === 16384; onClicked: backend.maxOut = 16384 }
+                                            OptionChip { label: "32K"; active: backend.maxOut === 32768; onClicked: backend.maxOut = 32768 }
+                                            OptionChip { label: "64K"; active: backend.maxOut === 65536; onClicked: backend.maxOut = 65536 }
+                                            SpinBox {
+                                                from: 1024
+                                                to: 131072
+                                                stepSize: 4096
+                                                editable: true
+                                                value: backend.maxOut
+                                                implicitWidth: 132
+                                                implicitHeight: 32
+                                                onValueModified: backend.maxOut = value
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
                                     // BasinKV toggle
                                     RowLayout {
                                         Layout.fillWidth: true
@@ -949,11 +981,11 @@ ApplicationWindow {
                                         }
                                         Item { Layout.fillWidth: true }
                                         Text {
-                                            text: qsTr("BasinKV, DraftRing, PrefixStore, Vision")
+                                            text: qsTr("BasinKV, DraftRing, PrefixStore, Vision, HTTP")
                                             color: win.mutedText
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
-                                            Layout.maximumWidth: 220
+                                            Layout.maximumWidth: 260
                                         }
                                         TapHandler { onTapped: win.advancedExpanded = !win.advancedExpanded }
                                     }
@@ -970,7 +1002,7 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             Text { text: "SQUID_BASIN_RESIDENT"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
                                             SpinBox {
-                                                from: 256; to: 4096; stepSize: 128; editable: true
+                                                from: 512; to: 8192; stepSize: 256; editable: true
                                                 enabled: backend.basin
                                                 value: backend.basinResident
                                                 implicitWidth: 114
@@ -1048,6 +1080,32 @@ ApplicationWindow {
                                             }
                                         }
 
+                                        // SQUID_PREFIX_CACHE_RAM_MB
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "SQUID_PREFIX_CACHE_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 65536; stepSize: 512; editable: true
+                                                enabled: backend.prefixStore
+                                                value: backend.prefixCacheRamMb
+                                                implicitWidth: 118
+                                                onValueModified: backend.prefixCacheRamMb = value
+                                            }
+                                        }
+
+                                        // SQUID_PREFIX_CACHE_DISK_MB
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "SQUID_PREFIX_CACHE_DISK_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 262144; stepSize: 1024; editable: true
+                                                enabled: backend.prefixStore
+                                                value: backend.prefixCacheDiskMb
+                                                implicitWidth: 118
+                                                onValueModified: backend.prefixCacheDiskMb = value
+                                            }
+                                        }
+
                                         // SQUID_VISION
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -1068,6 +1126,30 @@ ApplicationWindow {
                                                 value: backend.imageMaxTokens
                                                 implicitWidth: 114
                                                 onValueModified: backend.imageMaxTokens = value
+                                            }
+                                        }
+
+                                        // SQUID_HTTP_RECV_TIMEOUT_S
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "SQUID_HTTP_RECV_TIMEOUT_S"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 1; to: 3600; stepSize: 5; editable: true
+                                                value: backend.httpRecvTimeoutS
+                                                implicitWidth: 114
+                                                onValueModified: backend.httpRecvTimeoutS = value
+                                            }
+                                        }
+
+                                        // SQUID_HTTP_SEND_TIMEOUT_S
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "SQUID_HTTP_SEND_TIMEOUT_S"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 1; to: 3600; stepSize: 5; editable: true
+                                                value: backend.httpSendTimeoutS
+                                                implicitWidth: 114
+                                                onValueModified: backend.httpSendTimeoutS = value
                                             }
                                         }
                                     }

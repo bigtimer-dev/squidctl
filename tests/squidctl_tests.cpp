@@ -19,12 +19,17 @@ private slots:
         QCOMPARE(backend.model(), QString("inkblot"));
         QCOMPARE(backend.activePreset(), QString("daily"));
         QCOMPARE(backend.ctx(), 131072);
+        QCOMPARE(backend.maxOut(), 65536);
         QCOMPARE(backend.basin(), true);
         QCOMPARE(backend.localKv(), QString("wht_q4"));
         QCOMPARE(backend.effectiveN2(), 96);
         QCOMPARE(backend.fast(), true);
         QCOMPARE(backend.mtp(), 7);
         QCOMPARE(backend.demote(), 300);
+        QCOMPARE(backend.prefixCacheRamMb(), 4096);
+        QCOMPARE(backend.prefixCacheDiskMb(), 16384);
+        QCOMPARE(backend.httpRecvTimeoutS(), 10);
+        QCOMPARE(backend.httpSendTimeoutS(), 30);
         QCOMPARE(backend.dirty(), false);
     }
 
@@ -67,16 +72,21 @@ private slots:
             Backend backend(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
             backend.setModel("caveling");
             backend.setUncensor(false);
+            backend.setMaxOut(32768);
             backend.applyPreset("long_session");
-            backend.setBasinResident(3072);
+            backend.setBasinResident(3000); // rounds up to multiple of 256 -> 3072 (matches basin_kv.zig)
             backend.setBasinCap(6);
             backend.setBasinAlpha(0.35);
             backend.setBasinCofetch(false);
             backend.setDsparkRing(8192);
             backend.setDraftVocab("full");
             backend.setPrefixStore(false);
+            backend.setPrefixCacheRamMb(2048);
+            backend.setPrefixCacheDiskMb(8192);
             backend.setVision(false);
             backend.setImageMaxTokens(1024);
+            backend.setHttpRecvTimeoutS(25);
+            backend.setHttpSendTimeoutS(60);
             backend.setPort(8090);
             QVERIFY(backend.dirty());
             QVERIFY(backend.save());
@@ -87,6 +97,7 @@ private slots:
         QCOMPARE(reloaded.model(), QString("caveling"));
         QCOMPARE(reloaded.uncensor(), false);
         QCOMPARE(reloaded.ctx(), 262144);
+        QCOMPARE(reloaded.maxOut(), 32768);
         QCOMPARE(reloaded.basin(), true);
         QCOMPARE(reloaded.n2Auto(), false);
         QCOMPARE(reloaded.n2Value(), 80);
@@ -97,9 +108,16 @@ private slots:
         QCOMPARE(reloaded.dsparkRing(), 8192);
         QCOMPARE(reloaded.draftVocab(), QString("full"));
         QCOMPARE(reloaded.prefixStore(), false);
+        QCOMPARE(reloaded.prefixCacheRamMb(), 2048);
+        QCOMPARE(reloaded.prefixCacheDiskMb(), 8192);
         QCOMPARE(reloaded.vision(), false);
         QCOMPARE(reloaded.imageMaxTokens(), 1024);
+        QCOMPARE(reloaded.httpRecvTimeoutS(), 25);
+        QCOMPARE(reloaded.httpSendTimeoutS(), 60);
         QCOMPARE(reloaded.port(), 8090);
+        QVERIFY(reloaded.commandPreview().contains("MAX_OUT=32768"));
+        QVERIFY(reloaded.commandPreview().contains("SQUID_HTTP_RECV_TIMEOUT_S=25"));
+        QVERIFY(reloaded.commandPreview().contains("SQUID_HTTP_SEND_TIMEOUT_S=60"));
         QVERIFY(!reloaded.dirty());
     }
 

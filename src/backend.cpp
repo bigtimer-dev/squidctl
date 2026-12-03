@@ -47,6 +47,7 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && uncensor == o.uncensor
         && prior == o.prior
         && ctx == o.ctx
+        && maxOut == o.maxOut
         && basin == o.basin
         && kv == o.kv
         && localKv == o.localKv
@@ -63,8 +64,12 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && dsparkRing == o.dsparkRing
         && draftVocab == o.draftVocab
         && prefixStore == o.prefixStore
+        && prefixCacheRamMb == o.prefixCacheRamMb
+        && prefixCacheDiskMb == o.prefixCacheDiskMb
         && vision == o.vision
-        && imageMaxTokens == o.imageMaxTokens;
+        && imageMaxTokens == o.imageMaxTokens
+        && httpRecvTimeoutS == o.httpRecvTimeoutS
+        && httpSendTimeoutS == o.httpSendTimeoutS;
 }
 
 Backend::Backend(const QString &configPath, const QString &modelsDir,
@@ -75,6 +80,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
                        ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/squidctl/env"
                        : configPath),
       m_modelsDir(modelsDir.isEmpty() ? QDir::homePath() + "/Work/models" : modelsDir),
+      m_repoPriorsDir(modelsDir.isEmpty() ? QDir::homePath() + "/Work/squid5090/tools/decode-cache" : QString()),
       m_logPath(logPath.isEmpty() ? m_modelsDir + "/squid-server.log" : logPath),
       m_ensureScript(ensureScript.isEmpty() ? m_modelsDir + "/opencode-squid.sh" : ensureScript),
       m_enablePolling(enablePolling) {
@@ -324,9 +330,15 @@ void Backend::refreshModels() {
         {"label", tr("Auto (match model)")},
         {"path", ""}
     });
-    if (dir.exists()) {
-        const auto bins = dir.entryInfoList({"*prior*.bin", "*.bin"}, QDir::Files, QDir::Name);
-        QSet<QString> seenBins;
+    QSet<QString> seenBins;
+    const QStringList priorDirs = m_repoPriorsDir.isEmpty()
+        ? QStringList{m_modelsDir}
+        : QStringList{m_modelsDir, m_repoPriorsDir};
+    for (const QString &pdirPath : priorDirs) {
+        QDir pdir(pdirPath);
+        if (!pdir.exists())
+            continue;
+        const auto bins = pdir.entryInfoList({"*prior*.bin", "*.bin"}, QDir::Files, QDir::Name);
         for (const auto &fi : bins) {
             if (seenBins.contains(fi.fileName()))
                 continue;
@@ -365,6 +377,7 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     if (!cfg.prior.isEmpty() && cfg.prior != "auto")
         lines << QString(": \"${PRIOR:=%1}\"").arg(shellQuoteValue(cfg.prior));
     lines << QString(": \"${CTX:=%1}\"").arg(cfg.ctx);
+    lines << QString(": \"${MAX_OUT:=%1}\"").arg(cfg.maxOut);
     lines << QString(": \"${BASIN:=%1}\"").arg(cfg.basin ? "1" : "0");
     lines << QString(": \"${KV:=%1}\"").arg(shellQuoteValue(cfg.kv));
     lines << QString(": \"${LOCAL_KV:=%1}\"").arg(shellQuoteValue(cfg.localKv));
@@ -380,8 +393,12 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString("export SQUID_DSPARK_RING=\"${SQUID_DSPARK_RING:-%1}\"").arg(cfg.dsparkRing);
     lines << QString("export SQUID_DRAFT_VOCAB=\"${SQUID_DRAFT_VOCAB:-%1}\"").arg(shellQuoteValue(cfg.draftVocab));
     lines << QString("export SQUID_PREFIX_STORE=\"${SQUID_PREFIX_STORE:-%1}\"").arg(cfg.prefixStore ? "1" : "0");
+    lines << QString("export SQUID_PREFIX_CACHE_RAM_MB=\"${SQUID_PREFIX_CACHE_RAM_MB:-%1}\"").arg(cfg.prefixCacheRamMb);
+    lines << QString("export SQUID_PREFIX_CACHE_DISK_MB=\"${SQUID_PREFIX_CACHE_DISK_MB:-%1}\"").arg(cfg.prefixCacheDiskMb);
     lines << QString("export SQUID_VISION=\"${SQUID_VISION:-%1}\"").arg(cfg.vision ? "1" : "0");
     lines << QString("export SQUID_IMAGE_MAX_TOKENS=\"${SQUID_IMAGE_MAX_TOKENS:-%1}\"").arg(cfg.imageMaxTokens);
+    lines << QString("export SQUID_HTTP_RECV_TIMEOUT_S=\"${SQUID_HTTP_RECV_TIMEOUT_S:-%1}\"").arg(cfg.httpRecvTimeoutS);
+    lines << QString("export SQUID_HTTP_SEND_TIMEOUT_S=\"${SQUID_HTTP_SEND_TIMEOUT_S:-%1}\"").arg(cfg.httpSendTimeoutS);
     return lines.join('\n') + '\n';
 }
 
@@ -416,6 +433,7 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "UNCENSOR") cfg.uncensor = (val != "0");
         else if (key == "PRIOR") cfg.prior = val.isEmpty() ? "auto" : val;
         else if (key == "CTX") { int n = val.toInt(&ok); if (ok && n >= 4096) cfg.ctx = n; }
+        else if (key == "MAX_OUT") { int n = val.toInt(&ok); if (ok && n >= 1024 && n <= 131072) cfg.maxOut = n; }
         else if (key == "BASIN") cfg.basin = (val != "0");
         else if (key == "KV" && (val == "wht_q4" || val == "q4" || val == "fp8" || val == "bf16")) cfg.kv = val;
         else if (key == "LOCAL_KV" && (val == "wht_q4" || val == "q4" || val == "fp8" || val == "bf16")) cfg.localKv = val;
@@ -434,15 +452,19 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "MTP") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 7) cfg.mtp = n; }
         else if (key == "DEMOTE") { int n = val.toInt(&ok); if (ok && n >= 0) cfg.demote = n; }
         else if (key == "PORT") { int n = val.toInt(&ok); if (ok && n >= 1024 && n <= 65535) cfg.port = n; }
-        else if (key == "SQUID_BASIN_RESIDENT") { int n = val.toInt(&ok); if (ok && n >= 256 && n <= 4096) cfg.basinResident = n; }
+        else if (key == "SQUID_BASIN_RESIDENT") { int n = val.toInt(&ok); if (ok && n >= 512 && n <= 8192) cfg.basinResident = ((n + 255) / 256) * 256; }
         else if (key == "SQUID_BASIN_CAP") { int n = val.toInt(&ok); if (ok && n >= 1 && n <= 8) cfg.basinCap = n; }
         else if (key == "SQUID_BASIN_ALPHA") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 1.0) cfg.basinAlpha = d; }
         else if (key == "SQUID_BASIN_COFETCH") cfg.basinCofetch = (val != "0");
         else if (key == "SQUID_DSPARK_RING") { int n = val.toInt(&ok); if (ok && n >= 0) cfg.dsparkRing = n; }
         else if (key == "SQUID_DRAFT_VOCAB" && (val == "auto" || val == "full")) cfg.draftVocab = val;
         else if (key == "SQUID_PREFIX_STORE") cfg.prefixStore = (val != "0");
+        else if (key == "SQUID_PREFIX_CACHE_RAM_MB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 65536) cfg.prefixCacheRamMb = n; }
+        else if (key == "SQUID_PREFIX_CACHE_DISK_MB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 262144) cfg.prefixCacheDiskMb = n; }
         else if (key == "SQUID_VISION") cfg.vision = (val != "0");
         else if (key == "SQUID_IMAGE_MAX_TOKENS") { int n = val.toInt(&ok); if (ok && n >= 64) cfg.imageMaxTokens = n; }
+        else if (key == "SQUID_HTTP_RECV_TIMEOUT_S") { int n = val.toInt(&ok); if (ok && n >= 1 && n <= 3600) cfg.httpRecvTimeoutS = n; }
+        else if (key == "SQUID_HTTP_SEND_TIMEOUT_S") { int n = val.toInt(&ok); if (ok && n >= 1 && n <= 3600) cfg.httpSendTimeoutS = n; }
     }
     return cfg;
 }
@@ -455,6 +477,8 @@ QString Backend::commandPreview() const {
     if (!m_cfg.prior.isEmpty() && m_cfg.prior != "auto")
         env << QString("PRIOR=%1").arg(m_cfg.prior);
     env << QString("CTX=%1").arg(m_cfg.ctx);
+    if (m_cfg.maxOut != 65536)
+        env << QString("MAX_OUT=%1").arg(m_cfg.maxOut);
     env << QString("BASIN=%1").arg(m_cfg.basin ? 1 : 0);
     if (!m_cfg.basin)
         env << QString("KV=%1").arg(m_cfg.kv);
@@ -477,8 +501,12 @@ QString Backend::commandPreview() const {
     if (m_cfg.dsparkRing != 16384) env << QString("SQUID_DSPARK_RING=%1").arg(m_cfg.dsparkRing);
     if (m_cfg.draftVocab != "auto") env << QString("SQUID_DRAFT_VOCAB=%1").arg(m_cfg.draftVocab);
     if (!m_cfg.prefixStore) env << "SQUID_PREFIX_STORE=0";
+    if (m_cfg.prefixStore && m_cfg.prefixCacheRamMb != 4096) env << QString("SQUID_PREFIX_CACHE_RAM_MB=%1").arg(m_cfg.prefixCacheRamMb);
+    if (m_cfg.prefixStore && m_cfg.prefixCacheDiskMb != 16384) env << QString("SQUID_PREFIX_CACHE_DISK_MB=%1").arg(m_cfg.prefixCacheDiskMb);
     if (!m_cfg.vision) env << "SQUID_VISION=0";
     if (m_cfg.vision && m_cfg.imageMaxTokens != 1600) env << QString("SQUID_IMAGE_MAX_TOKENS=%1").arg(m_cfg.imageMaxTokens);
+    if (m_cfg.httpRecvTimeoutS != 10) env << QString("SQUID_HTTP_RECV_TIMEOUT_S=%1").arg(m_cfg.httpRecvTimeoutS);
+    if (m_cfg.httpSendTimeoutS != 30) env << QString("SQUID_HTTP_SEND_TIMEOUT_S=%1").arg(m_cfg.httpSendTimeoutS);
 
     return env.join(' ') + " ~/Work/models/run-squid.sh";
 }
@@ -785,6 +813,12 @@ void Backend::setCtx(int v) {
     m_cfg.ctx = v;
     emit configChanged();
 }
+void Backend::setMaxOut(int v) {
+    v = qBound(1024, v, 131072);
+    if (m_cfg.maxOut == v) return;
+    m_cfg.maxOut = v;
+    emit configChanged();
+}
 void Backend::setBasin(bool v) {
     if (m_cfg.basin == v) return;
     m_cfg.basin = v;
@@ -837,8 +871,9 @@ void Backend::setPort(int v) {
     emit configChanged();
 }
 void Backend::setBasinResident(int v) {
-    // BasinKV resident slab must be a multiple of 16, up to 4096.
-    v = qBound(256, (v / 16) * 16, 4096);
+    // Match src/basin_kv.zig: clamped to 512..8192 and rounded up to a multiple of 256.
+    const int clamped = qBound(512, v, 8192);
+    v = ((clamped + 255) / 256) * 256;
     if (m_cfg.basinResident == v) return;
     m_cfg.basinResident = v;
     emit configChanged();
@@ -876,6 +911,18 @@ void Backend::setPrefixStore(bool v) {
     m_cfg.prefixStore = v;
     emit configChanged();
 }
+void Backend::setPrefixCacheRamMb(int v) {
+    v = qBound(0, v, 65536);
+    if (m_cfg.prefixCacheRamMb == v) return;
+    m_cfg.prefixCacheRamMb = v;
+    emit configChanged();
+}
+void Backend::setPrefixCacheDiskMb(int v) {
+    v = qBound(0, v, 262144);
+    if (m_cfg.prefixCacheDiskMb == v) return;
+    m_cfg.prefixCacheDiskMb = v;
+    emit configChanged();
+}
 void Backend::setVision(bool v) {
     if (m_cfg.vision == v) return;
     m_cfg.vision = v;
@@ -885,5 +932,17 @@ void Backend::setImageMaxTokens(int v) {
     v = qBound(64, v, 4096);
     if (m_cfg.imageMaxTokens == v) return;
     m_cfg.imageMaxTokens = v;
+    emit configChanged();
+}
+void Backend::setHttpRecvTimeoutS(int v) {
+    v = qBound(1, v, 3600);
+    if (m_cfg.httpRecvTimeoutS == v) return;
+    m_cfg.httpRecvTimeoutS = v;
+    emit configChanged();
+}
+void Backend::setHttpSendTimeoutS(int v) {
+    v = qBound(1, v, 3600);
+    if (m_cfg.httpSendTimeoutS == v) return;
+    m_cfg.httpSendTimeoutS = v;
     emit configChanged();
 }
