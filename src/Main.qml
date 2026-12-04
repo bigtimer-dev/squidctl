@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 880
     minimumHeight: 600
     visible: true
-    title: "SquidCtl"
+    title: backend.remoteHost.length > 0 ? ("SquidCtl · " + backend.remoteHost) : "SquidCtl"
     color: "#0e0e10"
 
     Material.theme: Material.Dark
@@ -96,10 +96,10 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         onActivated: if (!win.isTyping()) win.activeTab = (win.activeTab === 0 ? 1 : 0)
     }
-    Shortcut { sequence: "1"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping()) backend.applyPreset("daily") }
-    Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping()) backend.applyPreset("long_session") }
-    Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping()) backend.applyPreset("dense") }
-    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping()) backend.applyPreset("zero_loss") }
+    Shortcut { sequence: "1"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 0) backend.applyPreset(backend.presets[0].id) }
+    Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 1) backend.applyPreset(backend.presets[1].id) }
+    Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 2) backend.applyPreset(backend.presets[2].id) }
+    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 3) backend.applyPreset(backend.presets[3].id) }
 
     // Inline chip button that follows theme.accent and theme.radius cleanly.
     component OptionChip: Rectangle {
@@ -170,6 +170,24 @@ ApplicationWindow {
                                 font.weight: Font.Bold
                             }
 
+                            Rectangle {
+                                visible: backend.remoteHost.length > 0
+                                implicitHeight: 22
+                                implicitWidth: remoteLabel.implicitWidth + 14
+                                radius: win.smallRadius
+                                color: "#1c2432"
+                                border.width: 1
+                                border.color: theme.accent
+                                Text {
+                                    id: remoteLabel
+                                    anchors.centerIn: parent
+                                    text: "ssh:" + backend.remoteHost
+                                    color: theme.accent
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
                             // Server state pill
                             Rectangle {
                                 implicitHeight: 22
@@ -229,7 +247,9 @@ ApplicationWindow {
                         Text {
                             text: backend.runningSummary.length > 0
                                   ? backend.runningSummary
-                                  : qsTr("squid5090-8gb presets, checkpoints & engine variables")
+                                  : (backend.isQwen4
+                                     ? qsTr("squid-qwen4 · Qwen4-35B-A3B presets & engine variables")
+                                     : qsTr("squid5090-8gb presets, checkpoints & engine variables"))
                             color: win.mutedText
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -471,6 +491,23 @@ ApplicationWindow {
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
+                                        Rectangle {
+                                            visible: (modelData.engine || "").length > 0
+                                            implicitHeight: 18
+                                            implicitWidth: engText.implicitWidth + 10
+                                            radius: win.smallRadius
+                                            color: modelData.engine === "squid-qwen4" ? "#1c2a3a" : "#252530"
+                                            border.width: 1
+                                            border.color: modelData.engine === "squid-qwen4" ? theme.accent : win.borderColor
+                                            Text {
+                                                id: engText
+                                                anchors.centerIn: parent
+                                                text: modelData.engine || ""
+                                                color: modelData.engine === "squid-qwen4" ? theme.accent : "#b4b4c4"
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                            }
+                                        }
                                     }
 
                                     Text {
@@ -511,6 +548,7 @@ ApplicationWindow {
                                 spacing: 8
 
                                 RowLayout {
+                                    visible: !backend.isQwen4
                                     Layout.fillWidth: true
                                     ColumnLayout {
                                         spacing: 1
@@ -536,7 +574,7 @@ ApplicationWindow {
                                     }
                                 }
 
-                                Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+                                Rectangle { visible: !backend.isQwen4; Layout.fillWidth: true; height: 1; color: win.borderColor }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -623,8 +661,353 @@ ApplicationWindow {
                             width: parent.width
                             spacing: 12
 
-                            // ── Section 1: Context & KV Cache ────────────────────
+                            // ── Section 1 (Qwen4): Context, QSA KV & NVMe PLE ───
                             Rectangle {
+                                visible: backend.isQwen4
+                                Layout.fillWidth: true
+                                implicitHeight: q4KvCol.implicitHeight + 24
+                                radius: theme.radius
+                                color: win.surfaceColor
+                                border.width: 1
+                                border.color: win.borderColor
+
+                                ColumnLayout {
+                                    id: q4KvCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 12
+
+                                    Text {
+                                        text: qsTr("Context, QSA KV Cache & NVMe PLE")
+                                        color: "#f4f4f8"
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    // Context Length (CTX)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Context Length (CTX)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("128K fits directly in VRAM Q4 KV (680 MiB) · 256K–1M with BasinQSA"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: "32K"; active: backend.ctx === 32768; onClicked: backend.ctx = 32768 }
+                                            OptionChip { label: "64K"; active: backend.ctx === 65536; onClicked: backend.ctx = 65536 }
+                                            OptionChip { label: "128K"; active: backend.ctx === 131072; onClicked: backend.ctx = 131072 }
+                                            OptionChip { label: "256K"; active: backend.ctx === 262144; onClicked: { backend.ctx = 262144; backend.qwen4Basin = true } }
+                                            OptionChip { label: "512K"; active: backend.ctx === 524288; onClicked: { backend.ctx = 524288; backend.qwen4Basin = true } }
+                                            SpinBox {
+                                                from: 4096
+                                                to: 1048576
+                                                stepSize: 4096
+                                                editable: true
+                                                value: backend.ctx
+                                                implicitWidth: 132
+                                                implicitHeight: 32
+                                                onValueModified: backend.ctx = value
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Max Output Tokens (MAX_OUT)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Max Output Tokens (MAX_OUT)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Default per-reply completion cap (thinking + final response)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: "8K"; active: backend.maxOut === 8192; onClicked: backend.maxOut = 8192 }
+                                            OptionChip { label: "16K"; active: backend.maxOut === 16384; onClicked: backend.maxOut = 16384 }
+                                            OptionChip { label: "32K"; active: backend.maxOut === 32768; onClicked: backend.maxOut = 32768 }
+                                            OptionChip { label: "64K"; active: backend.maxOut === 65536; onClicked: backend.maxOut = 65536 }
+                                            SpinBox {
+                                                from: 1024
+                                                to: 131072
+                                                stepSize: 4096
+                                                editable: true
+                                                value: backend.maxOut
+                                                implicitWidth: 132
+                                                implicitHeight: 32
+                                                onValueModified: backend.maxOut = value
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // QSA KV Precision (QWEN4_KV)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("QSA KV Cache Precision (QWEN4_KV)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Only 10 QSA layers store KV (30 GDN layers are O(1) FP32) · q4 uses just 680 MiB @ 128K"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: "q4"; active: backend.qwen4Kv === "q4"; onClicked: backend.qwen4Kv = "q4" }
+                                            OptionChip { label: "fp8"; active: backend.qwen4Kv === "fp8"; onClicked: backend.qwen4Kv = "fp8" }
+                                            OptionChip { label: "bf16"; active: backend.qwen4Kv === "bf16"; onClicked: backend.qwen4Kv = "bf16" }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // BasinQSA Host-Backed KV (QWEN4_BASIN)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("BasinQSA Host-Backed KV (QWEN4_BASIN)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Keep Off up to 128K for fastest VRAM attention; enable for 256K–1M context"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Switch {
+                                            checked: backend.qwen4Basin
+                                            onToggled: backend.qwen4Basin = checked
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // NVMe PLE Table (QWEN4_PLE)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("NVMe Per-Layer Embeddings (QWEN4_PLE)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Streams 19.07 GiB FP8 n-gram table from NVMe (0 VRAM, 16 MiB RAM cache)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Switch {
+                                            checked: backend.qwen4Ple
+                                            onToggled: backend.qwen4Ple = checked
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ── Section 2 (Qwen4): Reasoning, Quantization & Hybrid MoE ──
+                            Rectangle {
+                                visible: backend.isQwen4
+                                Layout.fillWidth: true
+                                implicitHeight: q4MoeCol.implicitHeight + 24
+                                radius: theme.radius
+                                color: win.surfaceColor
+                                border.width: 1
+                                border.color: win.borderColor
+
+                                ColumnLayout {
+                                    id: q4MoeCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 12
+
+                                    Text {
+                                        text: qsTr("Reasoning, Quantization & Hybrid MoE")
+                                        color: "#f4f4f8"
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    // Default Reasoning Effort (QWEN4_EFFORT)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Default Reasoning Effort (QWEN4_EFFORT)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Controls Qwen4 thinking depth (can also be overridden per API request)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: "xhigh"; active: backend.qwen4Effort === "xhigh"; onClicked: backend.qwen4Effort = "xhigh" }
+                                            OptionChip { label: "high"; active: backend.qwen4Effort === "high"; onClicked: backend.qwen4Effort = "high" }
+                                            OptionChip { label: "low"; active: backend.qwen4Effort === "low"; onClicked: backend.qwen4Effort = "low" }
+                                            OptionChip { label: "off"; active: backend.qwen4Effort === "off"; onClicked: backend.qwen4Effort = "off" }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Dense Quantization Mode (QWEN4_MODE)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Dense Weight Precision (QWEN4_MODE)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("nvfp4 (1.30 GiB, fastest & max cache) · fp8 (2.22 GiB) · exact BF16"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: "nvfp4"; active: backend.qwen4Mode === "nvfp4"; onClicked: backend.qwen4Mode = "nvfp4" }
+                                            OptionChip { label: "fp8"; active: backend.qwen4Mode === "fp8"; onClicked: backend.qwen4Mode = "fp8" }
+                                            OptionChip { label: "exact"; active: backend.qwen4Mode === "exact"; onClicked: backend.qwen4Mode = "exact" }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Expert Placement Strategy (QWEN4_VRAM_LAYERS)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("VRAM Expert Placement (QWEN4_VRAM_LAYERS)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("0 = Global Top-K Bank-B (~3,077 hot experts across 40L, recommended) · 1–12 = pin whole layers"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: qsTr("Global Top-K (0)"); active: backend.qwen4VramLayers === 0; onClicked: backend.qwen4VramLayers = 0 }
+                                            OptionChip { label: "10L"; active: backend.qwen4VramLayers === 10; onClicked: backend.qwen4VramLayers = 10 }
+                                            SpinBox {
+                                                from: 0
+                                                to: 12
+                                                editable: true
+                                                value: backend.qwen4VramLayers
+                                                implicitWidth: 108
+                                                implicitHeight: 32
+                                                onValueModified: backend.qwen4VramLayers = value
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // API Port (PORT)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("API Port (PORT)"); color: "#e8e8f0"; font.pixelSize: 13 }
+                                            Text { text: "http://127.0.0.1:" + backend.port + "/v1"; color: win.mutedText; font.pixelSize: 11 }
+                                        }
+                                        SpinBox {
+                                            from: 1024
+                                            to: 65535
+                                            editable: true
+                                            value: backend.port
+                                            implicitWidth: 116
+                                            implicitHeight: 32
+                                            onValueModified: backend.port = value
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ── Section 3 (Qwen4): Advanced Sampling ─────────────
+                            Rectangle {
+                                visible: backend.isQwen4
+                                Layout.fillWidth: true
+                                implicitHeight: q4AdvCol.implicitHeight + 20
+                                radius: theme.radius
+                                color: win.surfaceColor
+                                border.width: 1
+                                border.color: win.borderColor
+
+                                ColumnLayout {
+                                    id: q4AdvCol
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 10
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Text {
+                                            text: (win.advancedExpanded ? "▾ " : "▸ ") + qsTr("Advanced Sampling Defaults")
+                                            color: "#f0f0f5"
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Text {
+                                            text: qsTr("Temperature, Top-P, Top-K")
+                                            color: win.mutedText
+                                            font.pixelSize: 11
+                                        }
+                                        TapHandler { onTapped: win.advancedExpanded = !win.advancedExpanded }
+                                    }
+
+                                    GridLayout {
+                                        visible: win.advancedExpanded
+                                        Layout.fillWidth: true
+                                        columns: win.width >= 1060 ? 2 : 1
+                                        columnSpacing: 16
+                                        rowSpacing: 10
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_TEMP"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 200; stepSize: 5; editable: true
+                                                value: Math.round(backend.qwen4Temp * 100)
+                                                implicitWidth: 106
+                                                textFromValue: function(v) { return (v / 100.0).toFixed(2) }
+                                                valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                                onValueModified: backend.qwen4Temp = value / 100.0
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_TOP_P"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 5; to: 100; stepSize: 5; editable: true
+                                                value: Math.round(backend.qwen4TopP * 100)
+                                                implicitWidth: 106
+                                                textFromValue: function(v) { return (v / 100.0).toFixed(2) }
+                                                valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                                onValueModified: backend.qwen4TopP = value / 100.0
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_TOP_K"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 200; stepSize: 5; editable: true
+                                                value: backend.qwen4TopK
+                                                implicitWidth: 106
+                                                onValueModified: backend.qwen4TopK = value
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ── Section 1: Context & KV Cache (squid5090) ────────
+                            Rectangle {
+                                visible: !backend.isQwen4
                                 Layout.fillWidth: true
                                 implicitHeight: kvCol.implicitHeight + 24
                                 radius: theme.radius
@@ -844,6 +1227,7 @@ ApplicationWindow {
 
                             // ── Section 2: Hybrid MoE & Server ───────────────────
                             Rectangle {
+                                visible: !backend.isQwen4
                                 Layout.fillWidth: true
                                 implicitHeight: moeCol.implicitHeight + 24
                                 radius: theme.radius
@@ -957,6 +1341,7 @@ ApplicationWindow {
 
                             // ── Section 3: Advanced Engine Variables ─────────────
                             Rectangle {
+                                visible: !backend.isQwen4
                                 Layout.fillWidth: true
                                 implicitHeight: advCol.implicitHeight + 20
                                 radius: theme.radius
@@ -1232,7 +1617,9 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text {
-                                    text: qsTr("Live Server Log (~/Work/models/squid-server.log)")
+                                    text: backend.remoteHost.length > 0
+                                        ? qsTr("Live Server Log (%1:~/Work/models/squid-server.log)").arg(backend.remoteHost)
+                                        : qsTr("Live Server Log (~/Work/models/squid-server.log)")
                                     color: win.mutedText
                                     font.pixelSize: 12
                                 }
@@ -1333,13 +1720,13 @@ ApplicationWindow {
                         Text { text: qsTr("Select recommendation preset"); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "Space / Ctrl+R"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
-                        Text { text: qsTr("Save and restart squid5090"); color: "#e4e4ec"; font.pixelSize: 12 }
+                        Text { text: qsTr("Save and restart active model engine"); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "Ctrl+S"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
                         Text { text: qsTr("Save config to ~/.config/squidctl/env"); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "S"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
-                        Text { text: qsTr("Start or stop squid5090"); color: "#e4e4ec"; font.pixelSize: 12 }
+                        Text { text: qsTr("Start or stop active model engine"); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "L"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
                         Text { text: qsTr("Toggle Variables / Server Log view"); color: "#e4e4ec"; font.pixelSize: 12 }

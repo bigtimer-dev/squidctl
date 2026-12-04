@@ -131,10 +131,79 @@ private slots:
         write(dir.filePath("custom-test-model/config.json"), "{}");
         write(dir.filePath("inkblot-2-mini-routing-prior.bin"), "prior");
 
+        root.mkpath("inkling-2-mini-hermes-squid");
+        write(dir.filePath("inkling-2-mini-hermes-squid/uncensor.safetensors"), "x");
+        root.mkpath("caveling-2-mini-hermes-squid");
+        write(dir.filePath("caveling-2-mini-hermes-squid/uncensor.safetensors"), "x");
+
         Backend backend(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
-        QCOMPARE(backend.models().size(), 2);
+        QCOMPARE(backend.models().size(), 4);
         QVERIFY(backend.currentModelHasUncensor());
+        backend.setModel("hermes");
+        QVERIFY(backend.currentModelHasUncensor());
+        QVERIFY(backend.commandPreview().contains("MODEL=hermes"));
+        backend.setModel("caveling-hermes");
+        QVERIFY(backend.currentModelHasUncensor());
+        QVERIFY(backend.commandPreview().contains("MODEL=caveling-hermes"));
         QCOMPARE(backend.priors().size(), 2); // auto + inkblot-2-mini-routing-prior.bin
+    }
+
+    void qwen4SelectionPresetsAndRoundTrip()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("qwen4-35b-a3b-squid");
+        write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        write(dir.filePath("qwen4-35b-a3b-routing-prior.bin"), "prior");
+        const QString envPath = dir.filePath("config/env");
+
+        {
+            Backend backend(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
+            backend.setModel("qwen4");
+            QVERIFY(backend.isQwen4());
+            QCOMPARE(backend.presets().size(), 4);
+            QCOMPARE(backend.presets().first().toMap().value("id").toString(), QString("qwen4_daily"));
+            QCOMPARE(backend.activePreset(), QString("qwen4_daily"));
+
+            backend.applyPreset("qwen4_instant");
+            QCOMPARE(backend.activePreset(), QString("qwen4_instant"));
+            QCOMPARE(backend.qwen4Effort(), QString("off"));
+
+            backend.applyPreset("qwen4_quality");
+            QCOMPARE(backend.activePreset(), QString("qwen4_quality"));
+            QCOMPARE(backend.ctx(), 65536);
+            QCOMPARE(backend.qwen4Mode(), QString("fp8"));
+            QCOMPARE(backend.qwen4Kv(), QString("bf16"));
+
+            backend.applyPreset("qwen4_ultralong");
+            QCOMPARE(backend.activePreset(), QString("qwen4_ultralong"));
+            QCOMPARE(backend.ctx(), 262144);
+            QCOMPARE(backend.qwen4Basin(), true);
+
+            backend.setQwen4VramLayers(10);
+            backend.setQwen4Ple(false);
+            backend.setQwen4Temp(0.7);
+            backend.setQwen4TopP(0.9);
+            backend.setQwen4TopK(40);
+            QCOMPARE(backend.activePreset(), QString("custom"));
+            QVERIFY(backend.commandPreview().contains("MODEL=qwen4"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_BASIN=1"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_VRAM_LAYERS=10"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_PLE=0"));
+            QVERIFY(backend.save());
+        }
+
+        Backend reloaded(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
+        QCOMPARE(reloaded.model(), QString("qwen4"));
+        QVERIFY(reloaded.isQwen4());
+        QCOMPARE(reloaded.ctx(), 262144);
+        QCOMPARE(reloaded.qwen4Basin(), true);
+        QCOMPARE(reloaded.qwen4VramLayers(), 10);
+        QCOMPARE(reloaded.qwen4Ple(), false);
+        QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.9) < 0.001);
+        QCOMPARE(reloaded.qwen4TopK(), 40);
+        QVERIFY(!reloaded.dirty());
     }
 
     void themeFallsBackAndReadsAccent()

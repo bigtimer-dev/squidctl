@@ -16,9 +16,24 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("squidctl");
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to squidctl.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon.
-    app.setDesktopFileName("squidctl");
+    QString remoteHost = qEnvironmentVariable("SQUIDCTL_REMOTE").trimmed();
+    QString desktopFile = "squidctl";
+    const QStringList args = app.arguments();
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &arg = args[i];
+        if (arg == "--remote" && i + 1 < args.size()) {
+            remoteHost = args[++i].trimmed();
+        } else if (arg.startsWith("--remote=")) {
+            remoteHost = arg.mid(9).trimmed();
+        } else if (arg == "--desktop-id" && i + 1 < args.size()) {
+            desktopFile = args[++i].trimmed();
+        } else if (arg.startsWith("--desktop-id=")) {
+            desktopFile = arg.mid(13).trimmed();
+        }
+    }
+
+    // Matches the window to the installed .desktop file so Wayland app_id and icon match.
+    app.setDesktopFileName(desktopFile);
     app.setWindowIcon(QIcon::fromTheme("squidctl"));
 
     QQuickStyle::setStyle("Material");
@@ -27,7 +42,7 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    Backend backend;
+    Backend backend({}, {}, {}, {}, true, remoteHost);
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

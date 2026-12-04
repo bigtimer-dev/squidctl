@@ -39,6 +39,17 @@ struct SquidConfig {
     int httpRecvTimeoutS = 10;
     int httpSendTimeoutS = 30;
 
+    // Qwen4-35B-A3B engine options (squid-qwen4)
+    QString qwen4Mode = "nvfp4";
+    QString qwen4Kv = "q4";
+    QString qwen4Effort = "high";
+    bool qwen4Basin = false;
+    int qwen4VramLayers = 0;
+    bool qwen4Ple = true;
+    double qwen4Temp = 1.0;
+    double qwen4TopP = 0.95;
+    int qwen4TopK = 20;
+
     bool operator==(const SquidConfig &o) const;
     bool operator!=(const SquidConfig &o) const { return !(*this == o); }
 };
@@ -46,8 +57,9 @@ struct SquidConfig {
 class Backend : public QObject {
     Q_OBJECT
 
-    Q_PROPERTY(QVariantList presets READ presets CONSTANT)
+    Q_PROPERTY(QVariantList presets READ presets NOTIFY configChanged)
     Q_PROPERTY(QString activePreset READ activePreset NOTIFY configChanged)
+    Q_PROPERTY(bool isQwen4 READ isQwen4 NOTIFY configChanged)
 
     Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
     Q_PROPERTY(QVariantList priors READ priors NOTIFY modelsChanged)
@@ -84,6 +96,16 @@ class Backend : public QObject {
     Q_PROPERTY(int httpRecvTimeoutS READ httpRecvTimeoutS WRITE setHttpRecvTimeoutS NOTIFY configChanged)
     Q_PROPERTY(int httpSendTimeoutS READ httpSendTimeoutS WRITE setHttpSendTimeoutS NOTIFY configChanged)
 
+    Q_PROPERTY(QString qwen4Mode READ qwen4Mode WRITE setQwen4Mode NOTIFY configChanged)
+    Q_PROPERTY(QString qwen4Kv READ qwen4Kv WRITE setQwen4Kv NOTIFY configChanged)
+    Q_PROPERTY(QString qwen4Effort READ qwen4Effort WRITE setQwen4Effort NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Basin READ qwen4Basin WRITE setQwen4Basin NOTIFY configChanged)
+    Q_PROPERTY(int qwen4VramLayers READ qwen4VramLayers WRITE setQwen4VramLayers NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Ple READ qwen4Ple WRITE setQwen4Ple NOTIFY configChanged)
+    Q_PROPERTY(double qwen4Temp READ qwen4Temp WRITE setQwen4Temp NOTIFY configChanged)
+    Q_PROPERTY(double qwen4TopP READ qwen4TopP WRITE setQwen4TopP NOTIFY configChanged)
+    Q_PROPERTY(int qwen4TopK READ qwen4TopK WRITE setQwen4TopK NOTIFY configChanged)
+
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
     Q_PROPERTY(QString commandPreview READ commandPreview NOTIFY configChanged)
@@ -94,15 +116,18 @@ class Backend : public QObject {
     Q_PROPERTY(QString runningSummary READ runningSummary NOTIFY serverChanged)
     Q_PROPERTY(QString serverLog READ serverLog NOTIFY serverChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY serverChanged)
+    Q_PROPERTY(QString remoteHost READ remoteHost CONSTANT)
 
 public:
     explicit Backend(const QString &configPath = {}, const QString &modelsDir = {},
                      const QString &logPath = {}, const QString &ensureScript = {},
-                     bool enablePolling = true, QObject *parent = nullptr);
+                     bool enablePolling = true, const QString &remoteHost = {},
+                     QObject *parent = nullptr);
     ~Backend() override;
 
     QVariantList presets() const;
     QString activePreset() const;
+    bool isQwen4() const;
 
     QVariantList models() const { return m_models; }
     QVariantList priors() const { return m_priors; }
@@ -140,6 +165,16 @@ public:
     int httpRecvTimeoutS() const { return m_cfg.httpRecvTimeoutS; }
     int httpSendTimeoutS() const { return m_cfg.httpSendTimeoutS; }
 
+    QString qwen4Mode() const { return m_cfg.qwen4Mode; }
+    QString qwen4Kv() const { return m_cfg.qwen4Kv; }
+    QString qwen4Effort() const { return m_cfg.qwen4Effort; }
+    bool qwen4Basin() const { return m_cfg.qwen4Basin; }
+    int qwen4VramLayers() const { return m_cfg.qwen4VramLayers; }
+    bool qwen4Ple() const { return m_cfg.qwen4Ple; }
+    double qwen4Temp() const { return m_cfg.qwen4Temp; }
+    double qwen4TopP() const { return m_cfg.qwen4TopP; }
+    int qwen4TopK() const { return m_cfg.qwen4TopK; }
+
     bool dirty() const { return m_cfg != m_saved; }
     QString configPath() const { return m_configPath; }
     QString commandPreview() const;
@@ -150,6 +185,7 @@ public:
     QString runningSummary() const { return m_runningSummary; }
     QString serverLog() const { return m_serverLog; }
     bool busy() const { return m_actionRunning; }
+    QString remoteHost() const { return m_remoteHost; }
 
     void setModel(const QString &v);
     void setUncensor(bool v);
@@ -179,6 +215,16 @@ public:
     void setHttpRecvTimeoutS(int v);
     void setHttpSendTimeoutS(int v);
 
+    void setQwen4Mode(const QString &v);
+    void setQwen4Kv(const QString &v);
+    void setQwen4Effort(const QString &v);
+    void setQwen4Basin(bool v);
+    void setQwen4VramLayers(int v);
+    void setQwen4Ple(bool v);
+    void setQwen4Temp(double v);
+    void setQwen4TopP(double v);
+    void setQwen4TopK(int v);
+
     Q_INVOKABLE void applyPreset(const QString &presetId);
     Q_INVOKABLE void resetDefaults();
     Q_INVOKABLE bool save();
@@ -199,20 +245,30 @@ signals:
     void serverChanged();
 
 private:
+    enum class ActionKind { None, Start, Stop, Restart };
+
     void loadFromDisk();
     void setStatus(const QString &msg, bool error = false);
     void updateLogTail();
+    void applyLogAndTelemetry(const QString &headText, const QString &tailText);
     void probeHealth();
     void launchEnsureProcess();
     void finishAction(bool ok, const QString &message);
     QString resolvedModelPath(const QString &id) const;
+    QStringList sshArgs(const QString &remoteCmd) const;
+    bool runRemoteSync(const QString &remoteCmd, QByteArray *stdoutOut = nullptr,
+                       QByteArray *stderrOut = nullptr, const QByteArray &stdinData = {},
+                       int timeoutMs = 8000) const;
 
+    QString m_remoteHost;
     QString m_configPath;
     QString m_modelsDir;
     QString m_repoPriorsDir;
+    QString m_qwen4PriorsDir;
     QString m_logPath;
     QString m_ensureScript;
     bool m_enablePolling = true;
+    ActionKind m_actionKind = ActionKind::None;
 
     SquidConfig m_cfg;
     SquidConfig m_saved;
