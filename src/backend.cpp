@@ -280,9 +280,9 @@ QVariantList Backend::presets() const {
                 {"shortcut", "1"},
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Global Top-K")},
-                {"metrics", tr("58–62 tok/s short · 48.7 tok/s @ 64K · 3,077 cached experts")},
-                {"notes", tr("Best balance of speed, accuracy, and 128K context on 8 GB VRAM.")}
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Global Top-K + Vision")},
+                {"metrics", tr("70–73 tok/s · 58.8 tok/s @ 64K · 602–717 tok/s prefill · 3,255 cached · 0-VRAM ViT")},
+                {"notes", tr("Best balance of speed, accuracy, native vision, and 128K context on 8 GB VRAM.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
@@ -290,7 +290,7 @@ QVariantList Backend::presets() const {
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
                 {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + effort=off")},
-                {"metrics", tr("60–62 tok/s · zero thinking delay · 127 MiB free VRAM")},
+                {"metrics", tr("70–73 tok/s · zero thinking delay · 3,255 cached · 125 MiB free VRAM")},
                 {"notes", tr("Disables default thinking block for instant answers and autocomplete.")}
             },
             QVariantMap{
@@ -482,7 +482,7 @@ void Backend::refreshModels() {
     };
     const KnownModel known[] = {
         {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Qwen/Qwen4-35B-A3B (RadixArk NVFP4)",
-         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · 58–62 tok/s @ 128K · 48.7 tok/s @ 64K", "squid-qwen4"},
+         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · 70–73 tok/s @ 128K · 58.8 tok/s @ 64K · 602–717 tok/s prefill", "squid-qwen4"},
         {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit/Inkblot-2-mini",
          "327 BF16/FP32 loop-control/attn/router edits · 6/7 kv_problem_bench · 45% fewer thinking tokens", "squid5090"},
         {"caveling", "caveling-2-mini-uncensored-squid", "Caveling-2-Mini", "caveman-so/caveling-2-mini",
@@ -845,6 +845,10 @@ QString Backend::commandPreview() const {
             env << QString("QWEN4_TOP_P=%1").arg(QString::number(m_cfg.qwen4TopP, 'f', 2));
         if (m_cfg.qwen4TopK != 20)
             env << QString("QWEN4_TOP_K=%1").arg(m_cfg.qwen4TopK);
+        if (!m_cfg.vision)
+            env << "SQUID_VISION=0";
+        if (m_cfg.vision && m_cfg.imageMaxTokens != 1600)
+            env << QString("SQUID_IMAGE_MAX_TOKENS=%1").arg(m_cfg.imageMaxTokens);
         if (m_cfg.port != 8080)
             env << QString("PORT=%1").arg(m_cfg.port);
         const QString cmd = env.join(' ') + " ~/Work/models/run-squid.sh";
@@ -1244,6 +1248,8 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
     static const QRegularExpression q4InitRe(R"(\[engine\] Qwen4 initialized max_ctx=(\d+)\s*\|\s*kv=([^|]+?)\s*\|.*free VRAM=(\d+ MiB))");
     static const QRegularExpression q4ModeRe(R"(\[weights\] Qwen4-35B-A3B loaded mode=(\S+))");
     static const QRegularExpression q4CacheRe(R"(\[dcache\] Qwen4 decode cache:\s*(\d+) host experts cached)");
+    static const QRegularExpression q4VisOnRe(R"(\[vision\] Qwen4 vision on:\s*up to (\d+) tokens/image)");
+    static const QRegularExpression q4VisOffRe(R"(\[vision\] disabled by SQUID_VISION=0)");
     static const QRegularExpression banksRe(R"(\[weights\] Experts:\s*(\d+/\d+ banks in VRAM))");
     static const QRegularExpression freeRe(R"(\[mem\] VRAM free after init:\s*(\d+ MiB))");
     static const QRegularExpression localRe(R"(\[kv\] sliding-window visits:\s*(\S+))");
@@ -1266,6 +1272,10 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
             parts << QString("mode=%1").arg(mm.captured(1));
         if (auto cm = lastMatch(q4CacheRe); cm.hasMatch())
             parts << QString("%1 cached").arg(cm.captured(1));
+        if (auto vm = lastMatch(q4VisOnRe); vm.hasMatch())
+            parts << QString("vision≤%1").arg(vm.captured(1));
+        else if (lastMatch(q4VisOffRe).hasMatch())
+            parts << "vision=off";
         parts << QString("%1 free").arg(q4m.captured(3));
     } else {
         if (auto m = lastMatch(ctxRe); m.hasMatch()) {

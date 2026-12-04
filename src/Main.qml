@@ -880,7 +880,7 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 1
                                             Text { text: qsTr("VRAM Expert Placement (QWEN4_VRAM_LAYERS)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                            Text { text: qsTr("0 = Global Top-K Bank-B (~3,077 hot experts across 40L, recommended) · 1–12 = pin whole layers"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("0 = Global Top-K Bank-A+B (3,255 hot experts across 40L, dynamic EWMA, recommended) · 1–12 = pin whole layers"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                         }
                                         Flow {
                                             Layout.fillWidth: true
@@ -924,7 +924,7 @@ ApplicationWindow {
                                 }
                             }
 
-                            // ── Section 3 (Qwen4): Advanced Sampling ─────────────
+                            // ── Section 3 (Qwen4): Advanced Sampling & Vision ────
                             Rectangle {
                                 visible: backend.isQwen4
                                 Layout.fillWidth: true
@@ -944,14 +944,14 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         spacing: 8
                                         Text {
-                                            text: (win.advancedExpanded ? "▾ " : "▸ ") + qsTr("Advanced Sampling Defaults")
+                                            text: (win.advancedExpanded ? "▾ " : "▸ ") + qsTr("Advanced Sampling & Vision")
                                             color: "#f0f0f5"
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
                                         }
                                         Item { Layout.fillWidth: true }
                                         Text {
-                                            text: qsTr("Temperature, Top-P, Top-K")
+                                            text: qsTr("Vision, Temperature, Top-P, Top-K")
                                             color: win.mutedText
                                             font.pixelSize: 11
                                         }
@@ -964,6 +964,27 @@ ApplicationWindow {
                                         columns: win.width >= 1060 ? 2 : 1
                                         columnSpacing: 16
                                         rowSpacing: 10
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "SQUID_VISION"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            Switch {
+                                                checked: backend.vision
+                                                onToggled: backend.vision = checked
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "SQUID_IMAGE_MAX_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 64; to: 4096; stepSize: 100; editable: true
+                                                enabled: backend.vision
+                                                value: backend.imageMaxTokens
+                                                implicitWidth: 114
+                                                onValueModified: backend.imageMaxTokens = value
+                                            }
+                                        }
 
                                         RowLayout {
                                             Layout.fillWidth: true

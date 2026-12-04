@@ -185,11 +185,17 @@ private slots:
             backend.setQwen4Temp(0.7);
             backend.setQwen4TopP(0.9);
             backend.setQwen4TopK(40);
+            backend.setImageMaxTokens(1024);
             QCOMPARE(backend.activePreset(), QString("custom"));
             QVERIFY(backend.commandPreview().contains("MODEL=qwen4"));
             QVERIFY(backend.commandPreview().contains("QWEN4_BASIN=1"));
             QVERIFY(backend.commandPreview().contains("QWEN4_VRAM_LAYERS=10"));
             QVERIFY(backend.commandPreview().contains("QWEN4_PLE=0"));
+            QVERIFY(backend.commandPreview().contains("SQUID_IMAGE_MAX_TOKENS=1024"));
+            backend.setVision(false);
+            QVERIFY(backend.commandPreview().contains("SQUID_VISION=0"));
+            QVERIFY(!backend.commandPreview().contains("SQUID_IMAGE_MAX_TOKENS="));
+            backend.setVision(true);
             QVERIFY(backend.save());
         }
 
@@ -200,6 +206,8 @@ private slots:
         QCOMPARE(reloaded.qwen4Basin(), true);
         QCOMPARE(reloaded.qwen4VramLayers(), 10);
         QCOMPARE(reloaded.qwen4Ple(), false);
+        QCOMPARE(reloaded.vision(), true);
+        QCOMPARE(reloaded.imageMaxTokens(), 1024);
         QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
         QVERIFY(qAbs(reloaded.qwen4TopP() - 0.9) < 0.001);
         QCOMPARE(reloaded.qwen4TopK(), 40);
