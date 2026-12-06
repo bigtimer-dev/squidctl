@@ -291,36 +291,36 @@ QVariantList Backend::presets() const {
                     {"shortcut", "1"},
                     {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · T=1.00 · p=0.95 · k=20")},
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · pres=1.0 · ThinkGuard")},
                     {"metrics", tr("~100 tok/s · 1.1–1.2K tok/s prefill · 3,129 cached · 90.0% MMLU-570 · 97.9% HB-240")},
-                    {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, top_p=0.95, top_k=20).")}
+                    {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, p=0.95, k=20, pres=1.0) with ThinkGuard loop protection.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_instant"},
                     {"shortcut", "2"},
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + MTP + Lookup · effort=off · T=1.00 · p=0.95")},
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + MTP + Lookup · effort=off · pres=1.0")},
                     {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free")},
-                    {"notes", tr("Disables default thinking block for instant replies with official Qwen4 sampling, host-MoE MTP, and Prompt Lookup.")}
+                    {"notes", tr("Disables default thinking block for instant replies, autocomplete, and simple `-O0` tasks. For multi-step `-O2` decompilation, prefer Preset 5 (Decompile) to avoid tool-call loops.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_quality"},
                     {"shortcut", "3"},
                     {"name", tr("High-Precision FP8 + BF16 KV")},
                     {"badge", tr("Max Accuracy")},
-                    {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + MTP · T=1.00 · p=0.95 · k=20")},
+                    {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + MTP · pres=1.0 · ThinkGuard")},
                     {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
-                    {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and official Qwen4 sampling.")}
+                    {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and ThinkGuard anti-loop protection.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_ultralong"},
                     {"shortcut", "4"},
                     {"name", tr("Ultra-Long 256K BasinQSA")},
                     {"badge", "256K+"},
-                    {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 + MTP · T=1.00 · p=0.95 · k=20")},
+                    {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 + MTP · pres=1.0 · ThinkGuard")},
                     {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
-                    {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and official Qwen4 sampling.")}
+                    {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and ThinkGuard loop protection.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_decompile"},
@@ -329,7 +329,7 @@ QVariantList Backend::presets() const {
                     {"badge", tr("RE / Code")},
                     {"subtitle", tr("128K Q4 KV + NVFP4 + MTP · effort=low · think≤2048 · pres=1.0 · max_out=16K")},
                     {"metrics", tr("~78–85 tok/s · 4/5 DecompileBench (100% T1–T4 -O0/-O2) · zero loops")},
-                    {"notes", tr("Benchmarked best setup for binary decompilation & code comprehension in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
+                    {"notes", tr("Benchmarked best setup for binary decompilation & code analysis in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
                 }
             };
         }
@@ -339,36 +339,36 @@ QVariantList Backend::presets() const {
                 {"shortcut", "1"},
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup + Vision")},
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup + pres=1.0")},
                 {"metrics", tr("~100 tok/s · 78–81 tok/s @ 64K · 1.1–1.2K tok/s prefill · 27× prefix TTFT · 3,129 cached")},
-                {"notes", tr("Best balance of speed, accuracy, native vision, PrefixStore, and 128K context on 8 GB VRAM.")}
+                {"notes", tr("Best balance of speed, accuracy, native vision, PrefixStore, ThinkGuard anti-loop protection, and 128K context on 8 GB VRAM.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
                 {"shortcut", "2"},
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + effort=off")},
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + effort=off · pres=1.0")},
                 {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free VRAM")},
-                {"notes", tr("Disables default thinking block for instant answers and autocomplete with MTP + Prompt Lookup.")}
+                {"notes", tr("Disables default thinking block for instant answers and autocomplete with MTP + Prompt Lookup. For multi-step `-O2` decompilation, use Preset 5.")}
             },
             QVariantMap{
                 {"id", "qwen4_quality"},
                 {"shortcut", "3"},
                 {"name", tr("High-Precision FP8 + BF16 KV")},
                 {"badge", tr("Max Accuracy")},
-                {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + Host-MoE MTP")},
+                {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + Host-MoE MTP · pres=1.0")},
                 {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
-                {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections and host-MoE MTP.")}
+                {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and ThinkGuard loop protection.")}
             },
             QVariantMap{
                 {"id", "qwen4_ultralong"},
                 {"shortcut", "4"},
                 {"name", tr("Ultra-Long 256K BasinQSA")},
                 {"badge", "256K+"},
-                {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 Dense + Host-MoE MTP")},
+                {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 Dense + Host-MoE MTP · pres=1.0")},
                 {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
-                {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP.")}
+                {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and ThinkGuard loop protection.")}
             },
             QVariantMap{
                 {"id", "qwen4_decompile"},
@@ -377,7 +377,7 @@ QVariantList Backend::presets() const {
                 {"badge", tr("RE / Code")},
                 {"subtitle", tr("128K Q4 KV + NVFP4 + MTP · effort=low · think≤2048 · pres=1.0 · max_out=16K")},
                 {"metrics", tr("~78–85 tok/s · 4/5 DecompileBench (100% T1–T4 -O0/-O2) · zero loops")},
-                {"notes", tr("Benchmarked best setup for binary decompilation & code comprehension in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
+                {"notes", tr("Benchmarked best setup for binary decompilation & code analysis in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
             }
         };
     }
@@ -1023,6 +1023,7 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_instant") {
         m_cfg.ctx = 131072;
         m_cfg.qwen4Mode = "nvfp4";
@@ -1035,6 +1036,7 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_quality") {
         m_cfg.ctx = 65536;
         m_cfg.qwen4Mode = "fp8";
@@ -1047,6 +1049,7 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_ultralong") {
         m_cfg.ctx = 262144;
         m_cfg.qwen4Mode = "nvfp4";

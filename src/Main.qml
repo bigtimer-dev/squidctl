@@ -426,6 +426,16 @@ ApplicationWindow {
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
+
+                                    Text {
+                                        visible: selected && Boolean(modelData.notes)
+                                        text: modelData.notes || ""
+                                        color: "#b4b8cc"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 2
+                                    }
                                 }
 
                                 HoverHandler { id: presetHover }
@@ -1147,27 +1157,37 @@ ApplicationWindow {
                                             }
                                         }
 
+                                        Text {
+                                            text: qsTr("0 = auto by effort (2048 low / 12288 high / 24576 xhigh) · -1 = unlimited · presence_penalty=1.0 prevents thinking loops")
+                                            color: win.mutedText
+                                            font.pixelSize: 11
+                                            wrapMode: Text.WordWrap
+                                            Layout.fillWidth: true
+                                        }
+
                                         Flow {
                                             Layout.fillWidth: true
                                             spacing: 6
                                             OptionChip {
-                                                label: qsTr("Stock (T=1.0, k=20)")
-                                                active: Math.abs(backend.qwen4Temp - 1.0) < 0.005 && Math.abs(backend.qwen4TopP - 0.95) < 0.005 && Math.abs(backend.qwen4MinP) < 0.005 && backend.qwen4TopK === 20
+                                                label: qsTr("Stock / Decompile (T=1.0, k=20, pres=1.0)")
+                                                active: Math.abs(backend.qwen4Temp - 1.0) < 0.005 && Math.abs(backend.qwen4TopP - 0.95) < 0.005 && Math.abs(backend.qwen4MinP) < 0.005 && backend.qwen4TopK === 20 && Math.abs(backend.qwen4PresencePenalty - 1.0) < 0.005
                                                 onClicked: {
                                                     backend.qwen4Temp = 1.0
                                                     backend.qwen4TopP = 0.95
                                                     backend.qwen4MinP = 0.0
                                                     backend.qwen4TopK = 20
+                                                    backend.qwen4PresencePenalty = 1.0
                                                 }
                                             }
                                             OptionChip {
-                                                label: qsTr("OBLITERATED (T=0.7, min_p=0.08)")
-                                                active: Math.abs(backend.qwen4Temp - 0.7) < 0.005 && Math.abs(backend.qwen4TopP - 0.95) < 0.005 && Math.abs(backend.qwen4MinP - 0.08) < 0.005 && backend.qwen4TopK === 0
+                                                label: qsTr("Focused (T=0.7, min_p=0.05, pres=1.0)")
+                                                active: Math.abs(backend.qwen4Temp - 0.7) < 0.005 && Math.abs(backend.qwen4TopP - 0.95) < 0.005 && Math.abs(backend.qwen4MinP - 0.05) < 0.005 && backend.qwen4TopK === 20 && Math.abs(backend.qwen4PresencePenalty - 1.0) < 0.005
                                                 onClicked: {
                                                     backend.qwen4Temp = 0.7
                                                     backend.qwen4TopP = 0.95
-                                                    backend.qwen4MinP = 0.08
-                                                    backend.qwen4TopK = 0
+                                                    backend.qwen4MinP = 0.05
+                                                    backend.qwen4TopK = 20
+                                                    backend.qwen4PresencePenalty = 1.0
                                                 }
                                             }
                                             OptionChip {
@@ -1929,7 +1949,7 @@ ApplicationWindow {
                         columnSpacing: 16
                         rowSpacing: 8
 
-                        Text { text: "1 – 4"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
+                        Text { text: "1 – 5"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
                         Text { text: qsTr("Select recommendation preset"); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "Space / Ctrl+R"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
