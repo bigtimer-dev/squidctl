@@ -46,8 +46,14 @@ struct SquidConfig {
     bool qwen4Basin = false;
     int qwen4VramLayers = 0;
     bool qwen4Ple = true;
+    int qwen4Mtp = 1;
+    int qwen4MtpVocab = 98304;
+    bool qwen4Lookup = true;
+    int qwen4PrefixRamMb = 2048;
+    QString qwen4PrefixDir;
     double qwen4Temp = 1.0;
     double qwen4TopP = 0.95;
+    double qwen4MinP = 0.0;
     int qwen4TopK = 20;
 
     bool operator==(const SquidConfig &o) const;
@@ -102,8 +108,14 @@ class Backend : public QObject {
     Q_PROPERTY(bool qwen4Basin READ qwen4Basin WRITE setQwen4Basin NOTIFY configChanged)
     Q_PROPERTY(int qwen4VramLayers READ qwen4VramLayers WRITE setQwen4VramLayers NOTIFY configChanged)
     Q_PROPERTY(bool qwen4Ple READ qwen4Ple WRITE setQwen4Ple NOTIFY configChanged)
+    Q_PROPERTY(int qwen4Mtp READ qwen4Mtp WRITE setQwen4Mtp NOTIFY configChanged)
+    Q_PROPERTY(int qwen4MtpVocab READ qwen4MtpVocab WRITE setQwen4MtpVocab NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Lookup READ qwen4Lookup WRITE setQwen4Lookup NOTIFY configChanged)
+    Q_PROPERTY(int qwen4PrefixRamMb READ qwen4PrefixRamMb WRITE setQwen4PrefixRamMb NOTIFY configChanged)
+    Q_PROPERTY(QString qwen4PrefixDir READ qwen4PrefixDir WRITE setQwen4PrefixDir NOTIFY configChanged)
     Q_PROPERTY(double qwen4Temp READ qwen4Temp WRITE setQwen4Temp NOTIFY configChanged)
     Q_PROPERTY(double qwen4TopP READ qwen4TopP WRITE setQwen4TopP NOTIFY configChanged)
+    Q_PROPERTY(double qwen4MinP READ qwen4MinP WRITE setQwen4MinP NOTIFY configChanged)
     Q_PROPERTY(int qwen4TopK READ qwen4TopK WRITE setQwen4TopK NOTIFY configChanged)
 
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
@@ -171,8 +183,14 @@ public:
     bool qwen4Basin() const { return m_cfg.qwen4Basin; }
     int qwen4VramLayers() const { return m_cfg.qwen4VramLayers; }
     bool qwen4Ple() const { return m_cfg.qwen4Ple; }
+    int qwen4Mtp() const { return m_cfg.qwen4Mtp; }
+    int qwen4MtpVocab() const { return m_cfg.qwen4MtpVocab; }
+    bool qwen4Lookup() const { return m_cfg.qwen4Lookup; }
+    int qwen4PrefixRamMb() const { return m_cfg.qwen4PrefixRamMb; }
+    QString qwen4PrefixDir() const { return m_cfg.qwen4PrefixDir; }
     double qwen4Temp() const { return m_cfg.qwen4Temp; }
     double qwen4TopP() const { return m_cfg.qwen4TopP; }
+    double qwen4MinP() const { return m_cfg.qwen4MinP; }
     int qwen4TopK() const { return m_cfg.qwen4TopK; }
 
     bool dirty() const { return m_cfg != m_saved; }
@@ -221,8 +239,14 @@ public:
     void setQwen4Basin(bool v);
     void setQwen4VramLayers(int v);
     void setQwen4Ple(bool v);
+    void setQwen4Mtp(int v);
+    void setQwen4MtpVocab(int v);
+    void setQwen4Lookup(bool v);
+    void setQwen4PrefixRamMb(int v);
+    void setQwen4PrefixDir(const QString &v);
     void setQwen4Temp(double v);
     void setQwen4TopP(double v);
+    void setQwen4MinP(double v);
     void setQwen4TopK(int v);
 
     Q_INVOKABLE void applyPreset(const QString &presetId);

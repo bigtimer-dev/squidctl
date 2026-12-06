@@ -82,8 +82,14 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && qwen4Basin == o.qwen4Basin
         && qwen4VramLayers == o.qwen4VramLayers
         && qwen4Ple == o.qwen4Ple
+        && qwen4Mtp == o.qwen4Mtp
+        && qwen4MtpVocab == o.qwen4MtpVocab
+        && qwen4Lookup == o.qwen4Lookup
+        && qwen4PrefixRamMb == o.qwen4PrefixRamMb
+        && qwen4PrefixDir == o.qwen4PrefixDir
         && almostEqual(qwen4Temp, o.qwen4Temp)
         && almostEqual(qwen4TopP, o.qwen4TopP)
+        && almostEqual(qwen4MinP, o.qwen4MinP)
         && qwen4TopK == o.qwen4TopK;
 }
 
@@ -260,7 +266,8 @@ Backend::~Backend() {
 }
 
 bool Backend::isQwen4() const {
-    if (m_cfg.model == "qwen4" || m_cfg.model == "qwen4-35b-a3b")
+    if (m_cfg.model == "qwen4" || m_cfg.model == "qwen4-35b-a3b"
+        || m_cfg.model == "qwen4-obliterated" || m_cfg.model == "qwen4-35b-a3b-obliterated")
         return true;
     for (const QVariant &v : m_models) {
         const QVariantMap m = v.toMap();
@@ -274,42 +281,83 @@ bool Backend::isQwen4() const {
 
 QVariantList Backend::presets() const {
     if (isQwen4()) {
+        const bool oblit = (m_cfg.model == "qwen4-obliterated" || m_cfg.model == "qwen4-35b-a3b-obliterated");
+        if (oblit) {
+            return {
+                QVariantMap{
+                    {"id", "qwen4_daily"},
+                    {"shortcut", "1"},
+                    {"name", tr("Daily Driver (OBLITERATED)")},
+                    {"badge", tr("Recommended")},
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · T=0.70 · min_p=0.08")},
+                    {"metrics", tr("91–101 tok/s · 3,129 cached · 27× prefix TTFT · 0/842 refusals · 0-VRAM ViT")},
+                    {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + verified OBLITERATED thinking sampling (T=0.70, min_p=0.08, top_k=0).")}
+                },
+                QVariantMap{
+                    {"id", "qwen4_instant"},
+                    {"shortcut", "2"},
+                    {"name", tr("Fast Instant Reply")},
+                    {"badge", tr("No Think")},
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + MTP + Lookup · effort=off · T=0.70 · p=0.80")},
+                    {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free")},
+                    {"notes", tr("Verified OBLITERATED non-thinking sampling (T=0.70, top_p=0.80, top_k=20, min_p=0) with host-MoE MTP + Lookup.")}
+                },
+                QVariantMap{
+                    {"id", "qwen4_quality"},
+                    {"shortcut", "3"},
+                    {"name", tr("High-Precision FP8 + BF16 KV")},
+                    {"badge", tr("Max Accuracy")},
+                    {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + MTP · T=0.70 · min_p=0.08")},
+                    {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
+                    {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and min_p=0.08.")}
+                },
+                QVariantMap{
+                    {"id", "qwen4_ultralong"},
+                    {"shortcut", "4"},
+                    {"name", tr("Ultra-Long 256K BasinQSA")},
+                    {"badge", "256K+"},
+                    {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 + MTP · T=0.70 · min_p=0.08")},
+                    {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
+                    {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and OBLITERATED sampling.")}
+                }
+            };
+        }
         return {
             QVariantMap{
                 {"id", "qwen4_daily"},
                 {"shortcut", "1"},
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Global Top-K + Vision")},
-                {"metrics", tr("70–73 tok/s · 58.8 tok/s @ 64K · 602–717 tok/s prefill · 3,255 cached · 0-VRAM ViT")},
-                {"notes", tr("Best balance of speed, accuracy, native vision, and 128K context on 8 GB VRAM.")}
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup + Vision")},
+                {"metrics", tr("~100 tok/s (peak 104–106) · 76–78 tok/s @ 64K · 27× prefix TTFT · 3,129 cached")},
+                {"notes", tr("Best balance of speed, accuracy, native vision, PrefixStore, and 128K context on 8 GB VRAM.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
                 {"shortcut", "2"},
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + effort=off")},
-                {"metrics", tr("70–73 tok/s · zero thinking delay · 3,255 cached · 125 MiB free VRAM")},
-                {"notes", tr("Disables default thinking block for instant answers and autocomplete.")}
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + effort=off")},
+                {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free VRAM")},
+                {"notes", tr("Disables default thinking block for instant answers and autocomplete with MTP + Prompt Lookup.")}
             },
             QVariantMap{
                 {"id", "qwen4_quality"},
                 {"shortcut", "3"},
                 {"name", tr("High-Precision FP8 + BF16 KV")},
                 {"badge", tr("Max Accuracy")},
-                {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense Weights")},
-                {"metrics", tr("~42–53 tok/s · zero KV quantization drift · 64K context")},
-                {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections.")}
+                {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + Host-MoE MTP")},
+                {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
+                {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections and host-MoE MTP.")}
             },
             QVariantMap{
                 {"id", "qwen4_ultralong"},
                 {"shortcut", "4"},
                 {"name", tr("Ultra-Long 256K BasinQSA")},
                 {"badge", "256K+"},
-                {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 Dense")},
-                {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,400+ cached experts")},
-                {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions.")}
+                {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 Dense + Host-MoE MTP")},
+                {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
+                {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP.")}
             }
         };
     }
@@ -356,7 +404,8 @@ QVariantList Backend::presets() const {
 
 QString Backend::activePreset() const {
     if (isQwen4()) {
-        if (m_cfg.qwen4VramLayers != 0 || !m_cfg.qwen4Ple)
+        if (m_cfg.qwen4VramLayers != 0 || !m_cfg.qwen4Ple
+            || m_cfg.qwen4Mtp != 1 || m_cfg.qwen4MtpVocab != 98304 || !m_cfg.qwen4Lookup)
             return "custom";
         if (m_cfg.ctx == 131072 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
             && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high")
@@ -404,6 +453,8 @@ int Backend::effectiveN2() const {
 QString Backend::resolvedModelPath(const QString &id) const {
     if (id == "qwen4" || id == "qwen4-35b-a3b")
         return m_modelsDir + "/qwen4-35b-a3b-squid";
+    if (id == "qwen4-obliterated" || id == "qwen4-35b-a3b-obliterated")
+        return m_modelsDir + "/qwen4-35b-a3b-obliterated-squid";
     if (id == "inkblot")
         return m_modelsDir + "/inkblot-2-mini-uncensored-squid";
     if (id == "caveling")
@@ -482,7 +533,9 @@ void Backend::refreshModels() {
     };
     const KnownModel known[] = {
         {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Qwen/Qwen4-35B-A3B (RadixArk NVFP4)",
-         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · 70–73 tok/s @ 128K · 58.8 tok/s @ 64K · 602–717 tok/s prefill", "squid-qwen4"},
+         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · ~100 tok/s w/ host-MoE MTP+Lookup · 76–78 tok/s @ 64K · 27× prefix TTFT", "squid-qwen4"},
+        {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B OBLITERATED", "OBLITERATUS/Qwen4-35B-A3B-OBLITERATED (NVFP4)",
+         "Refusal-removed zero-LoRA Qwen4-35B-A3B · 91–101 tok/s w/ MTP+Lookup · 0/842 hard refusals · Rec: T=0.70, min_p=0.08, top_k=0", "squid-qwen4"},
         {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit/Inkblot-2-mini",
          "327 BF16/FP32 loop-control/attn/router edits · 6/7 kv_problem_bench · 45% fewer thinking tokens", "squid5090"},
         {"caveling", "caveling-2-mini-uncensored-squid", "Caveling-2-Mini", "caveman-so/caveling-2-mini",
@@ -739,8 +792,15 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString(": \"${QWEN4_BASIN:=%1}\"").arg(cfg.qwen4Basin ? "1" : "0");
     lines << QString(": \"${QWEN4_VRAM_LAYERS:=%1}\"").arg(cfg.qwen4VramLayers);
     lines << QString(": \"${QWEN4_PLE:=%1}\"").arg(cfg.qwen4Ple ? "1" : "0");
+    lines << QString(": \"${QWEN4_MTP:=%1}\"").arg(cfg.qwen4Mtp);
+    lines << QString(": \"${QWEN4_MTP_VOCAB:=%1}\"").arg(cfg.qwen4MtpVocab);
+    lines << QString(": \"${QWEN4_LOOKUP:=%1}\"").arg(cfg.qwen4Lookup ? "1" : "0");
+    lines << QString(": \"${QWEN4_PREFIX_RAM_MB:=%1}\"").arg(cfg.qwen4PrefixRamMb);
+    if (!cfg.qwen4PrefixDir.isEmpty())
+        lines << QString(": \"${QWEN4_PREFIX_DIR:=%1}\"").arg(shellQuoteValue(cfg.qwen4PrefixDir));
     lines << QString(": \"${QWEN4_TEMP:=%1}\"").arg(QString::number(cfg.qwen4Temp, 'f', 2));
     lines << QString(": \"${QWEN4_TOP_P:=%1}\"").arg(QString::number(cfg.qwen4TopP, 'f', 2));
+    lines << QString(": \"${QWEN4_MIN_P:=%1}\"").arg(QString::number(cfg.qwen4MinP, 'f', 2));
     lines << QString(": \"${QWEN4_TOP_K:=%1}\"").arg(cfg.qwen4TopK);
     return lines.join('\n') + '\n';
 }
@@ -814,8 +874,14 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "QWEN4_BASIN") cfg.qwen4Basin = (val != "0");
         else if (key == "QWEN4_VRAM_LAYERS") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 40) cfg.qwen4VramLayers = n; }
         else if (key == "QWEN4_PLE") cfg.qwen4Ple = (val != "0");
+        else if (key == "QWEN4_MTP") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 7) cfg.qwen4Mtp = n; }
+        else if (key == "QWEN4_MTP_VOCAB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 248320) cfg.qwen4MtpVocab = n; }
+        else if (key == "QWEN4_LOOKUP") cfg.qwen4Lookup = (val != "0");
+        else if (key == "QWEN4_PREFIX_RAM_MB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 65536) cfg.qwen4PrefixRamMb = n; }
+        else if (key == "QWEN4_PREFIX_DIR") cfg.qwen4PrefixDir = val;
         else if (key == "QWEN4_TEMP") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 2.0) cfg.qwen4Temp = d; }
         else if (key == "QWEN4_TOP_P") { double d = val.toDouble(&ok); if (ok && d >= 0.05 && d <= 1.0) cfg.qwen4TopP = d; }
+        else if (key == "QWEN4_MIN_P") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 1.0) cfg.qwen4MinP = d; }
         else if (key == "QWEN4_TOP_K") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 200) cfg.qwen4TopK = n; }
     }
     return cfg;
@@ -839,10 +905,22 @@ QString Backend::commandPreview() const {
             env << QString("QWEN4_VRAM_LAYERS=%1").arg(m_cfg.qwen4VramLayers);
         if (!m_cfg.qwen4Ple)
             env << "QWEN4_PLE=0";
+        if (m_cfg.qwen4Mtp != 1)
+            env << QString("QWEN4_MTP=%1").arg(m_cfg.qwen4Mtp);
+        if (m_cfg.qwen4Mtp > 0 && m_cfg.qwen4MtpVocab != 98304)
+            env << QString("QWEN4_MTP_VOCAB=%1").arg(m_cfg.qwen4MtpVocab);
+        if (!m_cfg.qwen4Lookup)
+            env << "QWEN4_LOOKUP=0";
+        if (m_cfg.qwen4PrefixRamMb != 2048)
+            env << QString("QWEN4_PREFIX_RAM_MB=%1").arg(m_cfg.qwen4PrefixRamMb);
+        if (!m_cfg.qwen4PrefixDir.isEmpty())
+            env << QString("QWEN4_PREFIX_DIR=%1").arg(m_cfg.qwen4PrefixDir);
         if (!almostEqual(m_cfg.qwen4Temp, 1.0))
             env << QString("QWEN4_TEMP=%1").arg(QString::number(m_cfg.qwen4Temp, 'f', 2));
         if (!almostEqual(m_cfg.qwen4TopP, 0.95))
             env << QString("QWEN4_TOP_P=%1").arg(QString::number(m_cfg.qwen4TopP, 'f', 2));
+        if (!almostEqual(m_cfg.qwen4MinP, 0.0))
+            env << QString("QWEN4_MIN_P=%1").arg(QString::number(m_cfg.qwen4MinP, 'f', 2));
         if (m_cfg.qwen4TopK != 20)
             env << QString("QWEN4_TOP_K=%1").arg(m_cfg.qwen4TopK);
         if (!m_cfg.vision)
@@ -901,6 +979,7 @@ QString Backend::commandPreview() const {
 
 void Backend::applyPreset(const QString &presetId) {
     // Switching a recommendation preset keeps the chosen model, uncensor, prior, and port intact.
+    const bool oblit = (m_cfg.model == "qwen4-obliterated" || m_cfg.model == "qwen4-35b-a3b-obliterated");
     if (presetId == "qwen4_daily") {
         m_cfg.ctx = 131072;
         m_cfg.qwen4Mode = "nvfp4";
@@ -909,6 +988,14 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Basin = false;
         m_cfg.qwen4VramLayers = 0;
         m_cfg.qwen4Ple = true;
+        m_cfg.qwen4Mtp = 1;
+        m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Lookup = true;
+        if (oblit) {
+            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
+        } else {
+            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        }
     } else if (presetId == "qwen4_instant") {
         m_cfg.ctx = 131072;
         m_cfg.qwen4Mode = "nvfp4";
@@ -917,6 +1004,14 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Basin = false;
         m_cfg.qwen4VramLayers = 0;
         m_cfg.qwen4Ple = true;
+        m_cfg.qwen4Mtp = 1;
+        m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Lookup = true;
+        if (oblit) {
+            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.80; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        } else {
+            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        }
     } else if (presetId == "qwen4_quality") {
         m_cfg.ctx = 65536;
         m_cfg.qwen4Mode = "fp8";
@@ -925,6 +1020,14 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Basin = false;
         m_cfg.qwen4VramLayers = 0;
         m_cfg.qwen4Ple = true;
+        m_cfg.qwen4Mtp = 1;
+        m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Lookup = true;
+        if (oblit) {
+            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
+        } else {
+            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        }
     } else if (presetId == "qwen4_ultralong") {
         m_cfg.ctx = 262144;
         m_cfg.qwen4Mode = "nvfp4";
@@ -933,6 +1036,14 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Basin = true;
         m_cfg.qwen4VramLayers = 0;
         m_cfg.qwen4Ple = true;
+        m_cfg.qwen4Mtp = 1;
+        m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Lookup = true;
+        if (oblit) {
+            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
+        } else {
+            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        }
     } else if (presetId == "daily") {
         m_cfg.ctx = 131072;
         m_cfg.basin = true;
@@ -1003,6 +1114,15 @@ void Backend::resetDefaults() {
         m_cfg = SquidConfig{};
         m_cfg.model = curModel;
         m_cfg.maxOut = 16384;
+        if (curModel == "qwen4-obliterated" || curModel == "qwen4-35b-a3b-obliterated") {
+            m_cfg.qwen4Temp = 0.70;
+            m_cfg.qwen4TopP = 0.95;
+            m_cfg.qwen4MinP = 0.08;
+            m_cfg.qwen4TopK = 0;
+            emit configChanged();
+            setStatus(tr("Reset to Daily Driver defaults (Qwen4-35B-A3B OBLITERATED)"));
+            return;
+        }
         emit configChanged();
         setStatus(tr("Reset to Daily Driver defaults (Qwen4-35B-A3B)"));
         return;
@@ -1247,7 +1367,9 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
     QStringList parts;
     static const QRegularExpression q4InitRe(R"(\[engine\] Qwen4 initialized max_ctx=(\d+)\s*\|\s*kv=([^|]+?)\s*\|.*free VRAM=(\d+ MiB))");
     static const QRegularExpression q4ModeRe(R"(\[weights\] Qwen4-35B-A3B loaded mode=(\S+))");
+    static const QRegularExpression q4MtpRe(R"(\[weights\] Qwen4-35B-A3B loaded .*\|\s*MTP=(\S+))");
     static const QRegularExpression q4CacheRe(R"(\[dcache\] Qwen4 decode cache:\s*(\d+) host experts cached)");
+    static const QRegularExpression q4PrefixRe(R"(\[prefix-store\] Enabled:.*RAM cap=(\d+) MiB\s*\|\s*disk=(\S+))");
     static const QRegularExpression q4VisOnRe(R"(\[vision\] Qwen4 vision on:\s*up to (\d+) tokens/image)");
     static const QRegularExpression q4VisOffRe(R"(\[vision\] disabled by SQUID_VISION=0)");
     static const QRegularExpression banksRe(R"(\[weights\] Experts:\s*(\d+/\d+ banks in VRAM))");
@@ -1272,6 +1394,14 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
             parts << QString("mode=%1").arg(mm.captured(1));
         if (auto cm = lastMatch(q4CacheRe); cm.hasMatch())
             parts << QString("%1 cached").arg(cm.captured(1));
+        if (auto mtpm = lastMatch(q4MtpRe); mtpm.hasMatch() && mtpm.captured(1) != "off")
+            parts << QString("MTP=%1").arg(mtpm.captured(1));
+        if (auto pm = lastMatch(q4PrefixRe); pm.hasMatch()) {
+            const QString disk = pm.captured(2);
+            parts << (disk == "off"
+                ? QString("prefix=%1M").arg(pm.captured(1))
+                : QString("prefix=%1M+disk").arg(pm.captured(1)));
+        }
         if (auto vm = lastMatch(q4VisOnRe); vm.hasMatch())
             parts << QString("vision≤%1").arg(vm.captured(1));
         else if (lastMatch(q4VisOffRe).hasMatch())
@@ -1317,7 +1447,25 @@ void Backend::setStatus(const QString &msg, bool error) {
 
 void Backend::setModel(const QString &v) {
     if (m_cfg.model == v) return;
+    const bool toOblit = (v == "qwen4-obliterated" || v == "qwen4-35b-a3b-obliterated");
+    const bool toStockQ4 = (v == "qwen4" || v == "qwen4-35b-a3b");
+    const bool atStockSampling = almostEqual(m_cfg.qwen4Temp, 1.00) && almostEqual(m_cfg.qwen4TopP, 0.95)
+        && almostEqual(m_cfg.qwen4MinP, 0.00) && m_cfg.qwen4TopK == 20;
+    const bool atOblitSampling =
+        (almostEqual(m_cfg.qwen4Temp, 0.70) && almostEqual(m_cfg.qwen4TopP, 0.95)
+         && almostEqual(m_cfg.qwen4MinP, 0.08) && m_cfg.qwen4TopK == 0)
+        || (almostEqual(m_cfg.qwen4Temp, 0.70) && almostEqual(m_cfg.qwen4TopP, 0.80)
+            && almostEqual(m_cfg.qwen4MinP, 0.00) && m_cfg.qwen4TopK == 20);
     m_cfg.model = v;
+    if (toOblit && atStockSampling) {
+        if (m_cfg.qwen4Effort == "off") {
+            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.80; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        } else {
+            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
+        }
+    } else if (toStockQ4 && atOblitSampling) {
+        m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+    }
     emit configChanged();
 }
 void Backend::setUncensor(bool v) {
@@ -1500,6 +1648,35 @@ void Backend::setQwen4Ple(bool v) {
     m_cfg.qwen4Ple = v;
     emit configChanged();
 }
+void Backend::setQwen4Mtp(int v) {
+    v = qBound(0, v, 7);
+    if (m_cfg.qwen4Mtp == v) return;
+    m_cfg.qwen4Mtp = v;
+    emit configChanged();
+}
+void Backend::setQwen4MtpVocab(int v) {
+    v = qBound(0, v, 248320);
+    if (m_cfg.qwen4MtpVocab == v) return;
+    m_cfg.qwen4MtpVocab = v;
+    emit configChanged();
+}
+void Backend::setQwen4Lookup(bool v) {
+    if (m_cfg.qwen4Lookup == v) return;
+    m_cfg.qwen4Lookup = v;
+    emit configChanged();
+}
+void Backend::setQwen4PrefixRamMb(int v) {
+    v = qBound(0, v, 65536);
+    if (m_cfg.qwen4PrefixRamMb == v) return;
+    m_cfg.qwen4PrefixRamMb = v;
+    emit configChanged();
+}
+void Backend::setQwen4PrefixDir(const QString &v) {
+    const QString trimmed = v.trimmed();
+    if (m_cfg.qwen4PrefixDir == trimmed) return;
+    m_cfg.qwen4PrefixDir = trimmed;
+    emit configChanged();
+}
 void Backend::setQwen4Temp(double v) {
     v = qBound(0.0, v, 2.0);
     if (almostEqual(m_cfg.qwen4Temp, v)) return;
@@ -1510,6 +1687,12 @@ void Backend::setQwen4TopP(double v) {
     v = qBound(0.05, v, 1.0);
     if (almostEqual(m_cfg.qwen4TopP, v)) return;
     m_cfg.qwen4TopP = v;
+    emit configChanged();
+}
+void Backend::setQwen4MinP(double v) {
+    v = qBound(0.0, v, 1.0);
+    if (almostEqual(m_cfg.qwen4MinP, v)) return;
+    m_cfg.qwen4MinP = v;
     emit configChanged();
 }
 void Backend::setQwen4TopK(int v) {

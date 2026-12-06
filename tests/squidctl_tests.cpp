@@ -154,6 +154,8 @@ private slots:
         QDir root(dir.path());
         root.mkpath("qwen4-35b-a3b-squid");
         write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        root.mkpath("qwen4-35b-a3b-obliterated-squid");
+        write(dir.filePath("qwen4-35b-a3b-obliterated-squid/qwen4-model.safetensors"), "q4o");
         write(dir.filePath("qwen4-35b-a3b-routing-prior.bin"), "prior");
         const QString envPath = dir.filePath("config/env");
 
@@ -182,36 +184,99 @@ private slots:
 
             backend.setQwen4VramLayers(10);
             backend.setQwen4Ple(false);
+            backend.setQwen4Mtp(2);
+            backend.setQwen4MtpVocab(131072);
+            backend.setQwen4Lookup(false);
+            backend.setQwen4PrefixRamMb(4096);
+            backend.setQwen4PrefixDir("/tmp/q4-prefix-test");
             backend.setQwen4Temp(0.7);
-            backend.setQwen4TopP(0.9);
-            backend.setQwen4TopK(40);
+            backend.setQwen4TopP(0.95);
+            backend.setQwen4MinP(0.08);
+            backend.setQwen4TopK(0);
             backend.setImageMaxTokens(1024);
             QCOMPARE(backend.activePreset(), QString("custom"));
             QVERIFY(backend.commandPreview().contains("MODEL=qwen4"));
             QVERIFY(backend.commandPreview().contains("QWEN4_BASIN=1"));
             QVERIFY(backend.commandPreview().contains("QWEN4_VRAM_LAYERS=10"));
             QVERIFY(backend.commandPreview().contains("QWEN4_PLE=0"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_MTP=2"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_MTP_VOCAB=131072"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_LOOKUP=0"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_PREFIX_RAM_MB=4096"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_PREFIX_DIR=/tmp/q4-prefix-test"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_MIN_P=0.08"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_TOP_K=0"));
             QVERIFY(backend.commandPreview().contains("SQUID_IMAGE_MAX_TOKENS=1024"));
             backend.setVision(false);
             QVERIFY(backend.commandPreview().contains("SQUID_VISION=0"));
             QVERIFY(!backend.commandPreview().contains("SQUID_IMAGE_MAX_TOKENS="));
             backend.setVision(true);
+            backend.setModel("qwen4-obliterated");
+            QVERIFY(backend.isQwen4());
+            QVERIFY(backend.commandPreview().contains("MODEL=qwen4-obliterated"));
             QVERIFY(backend.save());
         }
 
         Backend reloaded(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
-        QCOMPARE(reloaded.model(), QString("qwen4"));
+        QCOMPARE(reloaded.model(), QString("qwen4-obliterated"));
         QVERIFY(reloaded.isQwen4());
         QCOMPARE(reloaded.ctx(), 262144);
         QCOMPARE(reloaded.qwen4Basin(), true);
         QCOMPARE(reloaded.qwen4VramLayers(), 10);
         QCOMPARE(reloaded.qwen4Ple(), false);
+        QCOMPARE(reloaded.qwen4Mtp(), 2);
+        QCOMPARE(reloaded.qwen4MtpVocab(), 131072);
+        QCOMPARE(reloaded.qwen4Lookup(), false);
+        QCOMPARE(reloaded.qwen4PrefixRamMb(), 4096);
+        QCOMPARE(reloaded.qwen4PrefixDir(), QString("/tmp/q4-prefix-test"));
         QCOMPARE(reloaded.vision(), true);
         QCOMPARE(reloaded.imageMaxTokens(), 1024);
         QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
-        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.9) < 0.001);
-        QCOMPARE(reloaded.qwen4TopK(), 40);
+        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.95) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4MinP() - 0.08) < 0.001);
+        QCOMPARE(reloaded.qwen4TopK(), 0);
         QVERIFY(!reloaded.dirty());
+
+        // Verify OBLITERATED-aware Recommendation presets & sampling auto-switch
+        QVERIFY(reloaded.presets().first().toMap().value("name").toString().contains("OBLITERATED"));
+        reloaded.applyPreset("qwen4_instant");
+        QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.8) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4MinP() - 0.0) < 0.001);
+        QCOMPARE(reloaded.qwen4TopK(), 20);
+        reloaded.applyPreset("qwen4_daily");
+        QCOMPARE(reloaded.qwen4Mtp(), 1);
+        QCOMPARE(reloaded.qwen4MtpVocab(), 98304);
+        QCOMPARE(reloaded.qwen4Lookup(), true);
+        QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.95) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4MinP() - 0.08) < 0.001);
+        QCOMPARE(reloaded.qwen4TopK(), 0);
+        reloaded.setModel("qwen4");
+        QVERIFY(qAbs(reloaded.qwen4Temp() - 1.0) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4MinP() - 0.0) < 0.001);
+        QCOMPARE(reloaded.qwen4TopK(), 20);
+    }
+
+    void parsesQwen4LiveTelemetryWithMtpAndPrefixStore()
+    {
+        QTemporaryDir dir;
+        const QString logPath = dir.filePath("squid.log");
+        write(logPath,
+              "[weights] Qwen4-35B-A3B loaded mode=nvfp4 in 19.20s (cache=hit) | VRAM=1.33 GiB | PLE=nvme-fp8 | MTP=on(host-moe)\n"
+              "[dcache] Qwen4 decode cache: 3129 host experts cached (416 Bank-A + 2713 persistent Bank-B, prior=loaded)\n"
+              "[vision] Qwen4 vision on: up to 1600 tokens/image\n"
+              "[prefix-store] Enabled: up to 16 slots | RAM cap=2048 MiB | disk=off (0 warm slots)\n"
+              "[engine] Qwen4 initialized max_ctx=131072 | kv=q4 | runtime VRAM=1.61 GiB | free VRAM=126 MiB / 7857 MiB\n");
+        Backend backend(dir.filePath("env"), dir.path(), logPath, {}, false);
+        backend.refreshStatus();
+        QVERIFY(backend.runningSummary().contains("Qwen4-35B-A3B"));
+        QVERIFY(backend.runningSummary().contains("128K ctx"));
+        QVERIFY(backend.runningSummary().contains("3129 cached"));
+        QVERIFY(backend.runningSummary().contains("MTP=on(host-moe)"));
+        QVERIFY(backend.runningSummary().contains("prefix=2048M"));
+        QVERIFY(backend.runningSummary().contains("vision≤1600"));
+        QVERIFY(backend.runningSummary().contains("126 MiB free"));
     }
 
     void themeFallsBackAndReadsAccent()

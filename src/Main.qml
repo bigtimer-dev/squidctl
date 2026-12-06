@@ -823,7 +823,7 @@ ApplicationWindow {
                                     spacing: 12
 
                                     Text {
-                                        text: qsTr("Reasoning, Quantization & Hybrid MoE")
+                                        text: qsTr("Reasoning, Speculation & Hybrid MoE")
                                         color: "#f4f4f8"
                                         font.pixelSize: 14
                                         font.weight: Font.DemiBold
@@ -859,7 +859,7 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 1
                                             Text { text: qsTr("Dense Weight Precision (QWEN4_MODE)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                            Text { text: qsTr("nvfp4 (1.30 GiB, fastest & max cache) · fp8 (2.22 GiB) · exact BF16"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("nvfp4 (1.33 GiB, fastest & max cache) · fp8 (2.22 GiB) · exact BF16"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                         }
                                         Flow {
                                             Layout.fillWidth: true
@@ -880,7 +880,7 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 1
                                             Text { text: qsTr("VRAM Expert Placement (QWEN4_VRAM_LAYERS)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                            Text { text: qsTr("0 = Global Top-K Bank-A+B (3,255 hot experts across 40L, dynamic EWMA, recommended) · 1–12 = pin whole layers"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("0 = Global Top-K Bank-A+B (3,129 hot experts w/ host-MoE MTP, dynamic EWMA, recommended) · 1–12 = pin whole layers"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                         }
                                         Flow {
                                             Layout.fillWidth: true
@@ -896,6 +896,54 @@ ApplicationWindow {
                                                 implicitHeight: 32
                                                 onValueModified: backend.qwen4VramLayers = value
                                             }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Native Host-MoE MTP Speculative Decoding (QWEN4_MTP)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Native Host-MoE MTP Speculation (QWEN4_MTP)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("1 = graphed 1-layer MTP (~100 tok/s, +433 MiB host RAM, +0.03 GiB VRAM) · 0 = off"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: qsTr("Off (0)"); active: backend.qwen4Mtp === 0; onClicked: backend.qwen4Mtp = 0 }
+                                            OptionChip { label: qsTr("1-Step (1)"); active: backend.qwen4Mtp === 1; onClicked: backend.qwen4Mtp = 1 }
+                                            OptionChip { label: "2"; active: backend.qwen4Mtp === 2; onClicked: backend.qwen4Mtp = 2 }
+                                            SpinBox {
+                                                from: 0
+                                                to: 7
+                                                editable: true
+                                                value: backend.qwen4Mtp
+                                                implicitWidth: 108
+                                                implicitHeight: 32
+                                                onValueModified: backend.qwen4Mtp = value
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Prompt Lookup N-Gram Speculation (QWEN4_LOOKUP)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Prompt Lookup N-Gram Speculation (QWEN4_LOOKUP)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Zero-VRAM prompt/output n-gram drafts that stack with MTP for code edits & tool calls"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Switch {
+                                            checked: backend.qwen4Lookup
+                                            onToggled: backend.qwen4Lookup = checked
                                         }
                                     }
 
@@ -944,14 +992,14 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         spacing: 8
                                         Text {
-                                            text: (win.advancedExpanded ? "▾ " : "▸ ") + qsTr("Advanced Sampling & Vision")
+                                            text: (win.advancedExpanded ? "▾ " : "▸ ") + qsTr("Advanced Sampling, Speculation, PrefixStore & Vision")
                                             color: "#f0f0f5"
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
                                         }
                                         Item { Layout.fillWidth: true }
                                         Text {
-                                            text: qsTr("Vision, Temperature, Top-P, Top-K")
+                                            text: qsTr("MTP Vocab, PrefixStore, Vision, Sampling")
                                             color: win.mutedText
                                             font.pixelSize: 11
                                         }
@@ -964,6 +1012,44 @@ ApplicationWindow {
                                         columns: win.width >= 1060 ? 2 : 1
                                         columnSpacing: 16
                                         rowSpacing: 10
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_MTP_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 248320; stepSize: 16384; editable: true
+                                                enabled: backend.qwen4Mtp > 0
+                                                value: backend.qwen4MtpVocab
+                                                implicitWidth: 124
+                                                onValueModified: backend.qwen4MtpVocab = value
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_PREFIX_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 65536; stepSize: 512; editable: true
+                                                value: backend.qwen4PrefixRamMb
+                                                implicitWidth: 114
+                                                onValueModified: backend.qwen4PrefixRamMb = value
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.columnSpan: win.width >= 1060 ? 2 : 1
+                                            spacing: 8
+                                            Text { text: "QWEN4_PREFIX_DIR"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace" }
+                                            TextField {
+                                                Layout.fillWidth: true
+                                                placeholderText: qsTr("Optional persistent .q4kv cache dir (empty = RAM-only)")
+                                                text: backend.qwen4PrefixDir
+                                                font.pixelSize: 12
+                                                font.family: "monospace"
+                                                onEditingFinished: backend.qwen4PrefixDir = text
+                                            }
+                                        }
 
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -1014,12 +1100,55 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
+                                            Text { text: "QWEN4_MIN_P"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 100; stepSize: 1; editable: true
+                                                value: Math.round(backend.qwen4MinP * 100)
+                                                implicitWidth: 106
+                                                textFromValue: function(v) { return (v / 100.0).toFixed(2) }
+                                                valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                                onValueModified: backend.qwen4MinP = value / 100.0
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
                                             Text { text: "QWEN4_TOP_K"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
                                             SpinBox {
                                                 from: 0; to: 200; stepSize: 5; editable: true
                                                 value: backend.qwen4TopK
                                                 implicitWidth: 106
                                                 onValueModified: backend.qwen4TopK = value
+                                            }
+                                        }
+
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip {
+                                                label: qsTr("Stock (T=1.0, k=20)")
+                                                active: Math.abs(backend.qwen4Temp - 1.0) < 0.005 && Math.abs(backend.qwen4TopP - 0.95) < 0.005 && Math.abs(backend.qwen4MinP) < 0.005 && backend.qwen4TopK === 20
+                                                onClicked: {
+                                                    backend.qwen4Temp = 1.0
+                                                    backend.qwen4TopP = 0.95
+                                                    backend.qwen4MinP = 0.0
+                                                    backend.qwen4TopK = 20
+                                                }
+                                            }
+                                            OptionChip {
+                                                label: qsTr("OBLITERATED (T=0.7, min_p=0.08)")
+                                                active: Math.abs(backend.qwen4Temp - 0.7) < 0.005 && Math.abs(backend.qwen4TopP - 0.95) < 0.005 && Math.abs(backend.qwen4MinP - 0.08) < 0.005 && backend.qwen4TopK === 0
+                                                onClicked: {
+                                                    backend.qwen4Temp = 0.7
+                                                    backend.qwen4TopP = 0.95
+                                                    backend.qwen4MinP = 0.08
+                                                    backend.qwen4TopK = 0
+                                                }
+                                            }
+                                            OptionChip {
+                                                label: qsTr("Greedy (T=0)")
+                                                active: Math.abs(backend.qwen4Temp) < 0.005
+                                                onClicked: backend.qwen4Temp = 0.0
                                             }
                                         }
                                     }
@@ -1513,6 +1642,44 @@ ApplicationWindow {
                                         }
 
                                         // SQUID_VISION
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_MTP_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 248320; stepSize: 16384; editable: true
+                                                enabled: backend.qwen4Mtp > 0
+                                                value: backend.qwen4MtpVocab
+                                                implicitWidth: 124
+                                                onValueModified: backend.qwen4MtpVocab = value
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_PREFIX_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 65536; stepSize: 512; editable: true
+                                                value: backend.qwen4PrefixRamMb
+                                                implicitWidth: 114
+                                                onValueModified: backend.qwen4PrefixRamMb = value
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.columnSpan: win.width >= 1060 ? 2 : 1
+                                            spacing: 8
+                                            Text { text: "QWEN4_PREFIX_DIR"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace" }
+                                            TextField {
+                                                Layout.fillWidth: true
+                                                placeholderText: qsTr("Optional persistent .q4kv cache dir (empty = RAM-only)")
+                                                text: backend.qwen4PrefixDir
+                                                font.pixelSize: 12
+                                                font.family: "monospace"
+                                                onEditingFinished: backend.qwen4PrefixDir = text
+                                            }
+                                        }
+
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Text { text: "SQUID_VISION"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
