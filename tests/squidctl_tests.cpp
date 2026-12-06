@@ -163,9 +163,16 @@ private slots:
             Backend backend(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
             backend.setModel("qwen4");
             QVERIFY(backend.isQwen4());
-            QCOMPARE(backend.presets().size(), 4);
+            QCOMPARE(backend.presets().size(), 5);
             QCOMPARE(backend.presets().first().toMap().value("id").toString(), QString("qwen4_daily"));
             QCOMPARE(backend.activePreset(), QString("qwen4_daily"));
+
+            backend.applyPreset("qwen4_decompile");
+            QCOMPARE(backend.activePreset(), QString("qwen4_decompile"));
+            QCOMPARE(backend.qwen4Effort(), QString("low"));
+            QCOMPARE(backend.maxOut(), 16384);
+            QVERIFY(qAbs(backend.qwen4PresencePenalty() - 1.0) < 0.001);
+            QCOMPARE(backend.qwen4MaxThinkTokens(), 2048);
 
             backend.applyPreset("qwen4_instant");
             QCOMPARE(backend.activePreset(), QString("qwen4_instant"));
@@ -214,6 +221,15 @@ private slots:
             backend.setModel("qwen4-obliterated");
             QVERIFY(backend.isQwen4());
             QVERIFY(backend.commandPreview().contains("MODEL=qwen4-obliterated"));
+            // Switching onto DealignAI resets legacy OBLITERATUS sampling (0.70 / min_p=0.08) to official Qwen4 sampling
+            QVERIFY(qAbs(backend.qwen4Temp() - 1.0) < 0.001);
+            QVERIFY(qAbs(backend.qwen4MinP() - 0.0) < 0.001);
+            QCOMPARE(backend.qwen4TopK(), 20);
+            // Re-apply custom sampling to test env round-trip
+            backend.setQwen4Temp(0.7);
+            backend.setQwen4TopP(0.95);
+            backend.setQwen4MinP(0.08);
+            backend.setQwen4TopK(0);
             QVERIFY(backend.save());
         }
 
@@ -237,21 +253,21 @@ private slots:
         QCOMPARE(reloaded.qwen4TopK(), 0);
         QVERIFY(!reloaded.dirty());
 
-        // Verify OBLITERATED-aware Recommendation presets & sampling auto-switch
-        QVERIFY(reloaded.presets().first().toMap().value("name").toString().contains("OBLITERATED"));
+        // Verify DealignAI Uncensored Recommendation presets use official Qwen4 sampling
+        QVERIFY(reloaded.presets().first().toMap().value("name").toString().contains("DealignAI"));
         reloaded.applyPreset("qwen4_instant");
-        QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
-        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.8) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4Temp() - 1.0) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4TopP() - 0.95) < 0.001);
         QVERIFY(qAbs(reloaded.qwen4MinP() - 0.0) < 0.001);
         QCOMPARE(reloaded.qwen4TopK(), 20);
         reloaded.applyPreset("qwen4_daily");
         QCOMPARE(reloaded.qwen4Mtp(), 1);
         QCOMPARE(reloaded.qwen4MtpVocab(), 98304);
         QCOMPARE(reloaded.qwen4Lookup(), true);
-        QVERIFY(qAbs(reloaded.qwen4Temp() - 0.7) < 0.001);
+        QVERIFY(qAbs(reloaded.qwen4Temp() - 1.0) < 0.001);
         QVERIFY(qAbs(reloaded.qwen4TopP() - 0.95) < 0.001);
-        QVERIFY(qAbs(reloaded.qwen4MinP() - 0.08) < 0.001);
-        QCOMPARE(reloaded.qwen4TopK(), 0);
+        QVERIFY(qAbs(reloaded.qwen4MinP() - 0.0) < 0.001);
+        QCOMPARE(reloaded.qwen4TopK(), 20);
         reloaded.setModel("qwen4");
         QVERIFY(qAbs(reloaded.qwen4Temp() - 1.0) < 0.001);
         QVERIFY(qAbs(reloaded.qwen4MinP() - 0.0) < 0.001);

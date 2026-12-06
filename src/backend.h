@@ -55,6 +55,8 @@ struct SquidConfig {
     double qwen4TopP = 0.95;
     double qwen4MinP = 0.0;
     int qwen4TopK = 20;
+    double qwen4PresencePenalty = 1.0;
+    int qwen4MaxThinkTokens = 0;
 
     bool operator==(const SquidConfig &o) const;
     bool operator!=(const SquidConfig &o) const { return !(*this == o); }
@@ -117,6 +119,8 @@ class Backend : public QObject {
     Q_PROPERTY(double qwen4TopP READ qwen4TopP WRITE setQwen4TopP NOTIFY configChanged)
     Q_PROPERTY(double qwen4MinP READ qwen4MinP WRITE setQwen4MinP NOTIFY configChanged)
     Q_PROPERTY(int qwen4TopK READ qwen4TopK WRITE setQwen4TopK NOTIFY configChanged)
+    Q_PROPERTY(double qwen4PresencePenalty READ qwen4PresencePenalty WRITE setQwen4PresencePenalty NOTIFY configChanged)
+    Q_PROPERTY(int qwen4MaxThinkTokens READ qwen4MaxThinkTokens WRITE setQwen4MaxThinkTokens NOTIFY configChanged)
 
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
@@ -192,6 +196,8 @@ public:
     double qwen4TopP() const { return m_cfg.qwen4TopP; }
     double qwen4MinP() const { return m_cfg.qwen4MinP; }
     int qwen4TopK() const { return m_cfg.qwen4TopK; }
+    double qwen4PresencePenalty() const { return m_cfg.qwen4PresencePenalty; }
+    int qwen4MaxThinkTokens() const { return m_cfg.qwen4MaxThinkTokens; }
 
     bool dirty() const { return m_cfg != m_saved; }
     QString configPath() const { return m_configPath; }
@@ -248,6 +254,8 @@ public:
     void setQwen4TopP(double v);
     void setQwen4MinP(double v);
     void setQwen4TopK(int v);
+    void setQwen4PresencePenalty(double v);
+    void setQwen4MaxThinkTokens(int v);
 
     Q_INVOKABLE void applyPreset(const QString &presetId);
     Q_INVOKABLE void resetDefaults();

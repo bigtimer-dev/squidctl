@@ -100,6 +100,7 @@ ApplicationWindow {
     Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 1) backend.applyPreset(backend.presets[1].id) }
     Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 2) backend.applyPreset(backend.presets[2].id) }
     Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 3) backend.applyPreset(backend.presets[3].id) }
+    Shortcut { sequence: "5"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 4) backend.applyPreset(backend.presets[4].id) }
 
     // Inline chip button that follows theme.accent and theme.radius cleanly.
     component OptionChip: Rectangle {
@@ -1122,6 +1123,30 @@ ApplicationWindow {
                                             }
                                         }
 
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_PRESENCE_PENALTY"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: 0; to: 300; stepSize: 10; editable: true
+                                                value: Math.round(backend.qwen4PresencePenalty * 100)
+                                                implicitWidth: 106
+                                                textFromValue: function(v) { return (v / 100.0).toFixed(2) }
+                                                valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                                onValueModified: backend.qwen4PresencePenalty = value / 100.0
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "QWEN4_MAX_THINK_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            SpinBox {
+                                                from: -1; to: 32768; stepSize: 512; editable: true
+                                                value: backend.qwen4MaxThinkTokens
+                                                implicitWidth: 114
+                                                onValueModified: backend.qwen4MaxThinkTokens = value
+                                            }
+                                        }
+
                                         Flow {
                                             Layout.fillWidth: true
                                             spacing: 6
@@ -1849,7 +1874,7 @@ ApplicationWindow {
                 Text {
                     text: backend.statusMessage.length > 0
                           ? backend.statusMessage
-                          : qsTr("Press 1–4 for presets, Space to Apply & Restart, ? for shortcuts")
+                          : qsTr("Press 1–5 for presets, Space to Apply & Restart, ? for shortcuts")
                     color: backend.hasError ? "#f07171" : win.mutedText
                     font.pixelSize: 12
                     elide: Text.ElideRight

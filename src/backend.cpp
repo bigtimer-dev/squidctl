@@ -90,7 +90,9 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && almostEqual(qwen4Temp, o.qwen4Temp)
         && almostEqual(qwen4TopP, o.qwen4TopP)
         && almostEqual(qwen4MinP, o.qwen4MinP)
-        && qwen4TopK == o.qwen4TopK;
+        && qwen4TopK == o.qwen4TopK
+        && almostEqual(qwen4PresencePenalty, o.qwen4PresencePenalty)
+        && qwen4MaxThinkTokens == o.qwen4MaxThinkTokens;
 }
 
 Backend::Backend(const QString &configPath, const QString &modelsDir,
@@ -287,38 +289,47 @@ QVariantList Backend::presets() const {
                 QVariantMap{
                     {"id", "qwen4_daily"},
                     {"shortcut", "1"},
-                    {"name", tr("Daily Driver (OBLITERATED)")},
+                    {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · T=0.70 · min_p=0.08")},
-                    {"metrics", tr("91–101 tok/s · 1.1–1.2K tok/s prefill · 3,129 cached · 27× prefix TTFT · 0/842 refusals")},
-                    {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + verified OBLITERATED thinking sampling (T=0.70, min_p=0.08, top_k=0).")}
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · T=1.00 · p=0.95 · k=20")},
+                    {"metrics", tr("~100 tok/s · 1.1–1.2K tok/s prefill · 3,129 cached · 90.0% MMLU-570 · 97.9% HB-240")},
+                    {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, top_p=0.95, top_k=20).")}
                 },
                 QVariantMap{
                     {"id", "qwen4_instant"},
                     {"shortcut", "2"},
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + MTP + Lookup · effort=off · T=0.70 · p=0.80")},
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + MTP + Lookup · effort=off · T=1.00 · p=0.95")},
                     {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free")},
-                    {"notes", tr("Verified OBLITERATED non-thinking sampling (T=0.70, top_p=0.80, top_k=20, min_p=0) with host-MoE MTP + Lookup.")}
+                    {"notes", tr("Disables default thinking block for instant replies with official Qwen4 sampling, host-MoE MTP, and Prompt Lookup.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_quality"},
                     {"shortcut", "3"},
                     {"name", tr("High-Precision FP8 + BF16 KV")},
                     {"badge", tr("Max Accuracy")},
-                    {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + MTP · T=0.70 · min_p=0.08")},
+                    {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + MTP · T=1.00 · p=0.95 · k=20")},
                     {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
-                    {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and min_p=0.08.")}
+                    {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and official Qwen4 sampling.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_ultralong"},
                     {"shortcut", "4"},
                     {"name", tr("Ultra-Long 256K BasinQSA")},
                     {"badge", "256K+"},
-                    {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 + MTP · T=0.70 · min_p=0.08")},
+                    {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 + MTP · T=1.00 · p=0.95 · k=20")},
                     {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
-                    {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and OBLITERATED sampling.")}
+                    {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and official Qwen4 sampling.")}
+                },
+                QVariantMap{
+                    {"id", "qwen4_decompile"},
+                    {"shortcut", "5"},
+                    {"name", tr("Decompile & Code Understanding")},
+                    {"badge", tr("RE / Code")},
+                    {"subtitle", tr("128K Q4 KV + NVFP4 + MTP · effort=low · think≤2048 · pres=1.0 · max_out=16K")},
+                    {"metrics", tr("~78–85 tok/s · 4/5 DecompileBench (100% T1–T4 -O0/-O2) · zero loops")},
+                    {"notes", tr("Benchmarked best setup for binary decompilation & code comprehension in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
                 }
             };
         }
@@ -358,6 +369,15 @@ QVariantList Backend::presets() const {
                 {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 Dense + Host-MoE MTP")},
                 {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
                 {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP.")}
+            },
+            QVariantMap{
+                {"id", "qwen4_decompile"},
+                {"shortcut", "5"},
+                {"name", tr("Decompile & Code Understanding")},
+                {"badge", tr("RE / Code")},
+                {"subtitle", tr("128K Q4 KV + NVFP4 + MTP · effort=low · think≤2048 · pres=1.0 · max_out=16K")},
+                {"metrics", tr("~78–85 tok/s · 4/5 DecompileBench (100% T1–T4 -O0/-O2) · zero loops")},
+                {"notes", tr("Benchmarked best setup for binary decompilation & code comprehension in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
             }
         };
     }
@@ -419,6 +439,9 @@ QString Backend::activePreset() const {
         if (m_cfg.ctx == 262144 && m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
             && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high")
             return "qwen4_ultralong";
+        if (m_cfg.ctx == 131072 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
+            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "low")
+            return "qwen4_decompile";
         return "custom";
     }
 
@@ -534,8 +557,8 @@ void Backend::refreshModels() {
     const KnownModel known[] = {
         {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Qwen/Qwen4-35B-A3B (RadixArk NVFP4)",
          "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · ~100 tok/s w/ MTP+Lookup · 1.1–1.2K tok/s prefill · 27× prefix TTFT", "squid-qwen4"},
-        {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B OBLITERATED", "OBLITERATUS/Qwen4-35B-A3B-OBLITERATED (NVFP4)",
-         "Refusal-removed zero-LoRA Qwen4-35B-A3B · 91–101 tok/s · 1.1–1.2K tok/s prefill · 0/842 refusals · Rec: T=0.70, min_p=0.08", "squid-qwen4"},
+        {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B Uncensored (DealignAI)", "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4",
+         "Hessian-calibrated GPTQ-NVFP4 · #1 community uncensored · 90.0% MMLU-570 · 97.9% HB-240 · official T=1.0, p=0.95, k=20", "squid-qwen4"},
         {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit/Inkblot-2-mini",
          "327 BF16/FP32 loop-control/attn/router edits · 6/7 kv_problem_bench · 45% fewer thinking tokens", "squid5090"},
         {"caveling", "caveling-2-mini-uncensored-squid", "Caveling-2-Mini", "caveman-so/caveling-2-mini",
@@ -802,6 +825,9 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString(": \"${QWEN4_TOP_P:=%1}\"").arg(QString::number(cfg.qwen4TopP, 'f', 2));
     lines << QString(": \"${QWEN4_MIN_P:=%1}\"").arg(QString::number(cfg.qwen4MinP, 'f', 2));
     lines << QString(": \"${QWEN4_TOP_K:=%1}\"").arg(cfg.qwen4TopK);
+    lines << QString(": \"${QWEN4_PRESENCE_PENALTY:=%1}\"").arg(QString::number(cfg.qwen4PresencePenalty, 'f', 2));
+    if (cfg.qwen4MaxThinkTokens != 0)
+        lines << QString(": \"${QWEN4_MAX_THINK_TOKENS:=%1}\"").arg(cfg.qwen4MaxThinkTokens);
     return lines.join('\n') + '\n';
 }
 
@@ -883,6 +909,8 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "QWEN4_TOP_P") { double d = val.toDouble(&ok); if (ok && d >= 0.05 && d <= 1.0) cfg.qwen4TopP = d; }
         else if (key == "QWEN4_MIN_P") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 1.0) cfg.qwen4MinP = d; }
         else if (key == "QWEN4_TOP_K") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 200) cfg.qwen4TopK = n; }
+        else if (key == "QWEN4_PRESENCE_PENALTY") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 3.0) cfg.qwen4PresencePenalty = d; }
+        else if (key == "QWEN4_MAX_THINK_TOKENS") { int n = val.toInt(&ok); if (ok && n >= -1 && n <= 65536) cfg.qwen4MaxThinkTokens = n; }
     }
     return cfg;
 }
@@ -923,6 +951,10 @@ QString Backend::commandPreview() const {
             env << QString("QWEN4_MIN_P=%1").arg(QString::number(m_cfg.qwen4MinP, 'f', 2));
         if (m_cfg.qwen4TopK != 20)
             env << QString("QWEN4_TOP_K=%1").arg(m_cfg.qwen4TopK);
+        if (!almostEqual(m_cfg.qwen4PresencePenalty, 1.0))
+            env << QString("QWEN4_PRESENCE_PENALTY=%1").arg(QString::number(m_cfg.qwen4PresencePenalty, 'f', 2));
+        if (m_cfg.qwen4MaxThinkTokens != 0)
+            env << QString("QWEN4_MAX_THINK_TOKENS=%1").arg(m_cfg.qwen4MaxThinkTokens);
         if (!m_cfg.vision)
             env << "SQUID_VISION=0";
         if (m_cfg.vision && m_cfg.imageMaxTokens != 1600)
@@ -979,7 +1011,6 @@ QString Backend::commandPreview() const {
 
 void Backend::applyPreset(const QString &presetId) {
     // Switching a recommendation preset keeps the chosen model, uncensor, prior, and port intact.
-    const bool oblit = (m_cfg.model == "qwen4-obliterated" || m_cfg.model == "qwen4-35b-a3b-obliterated");
     if (presetId == "qwen4_daily") {
         m_cfg.ctx = 131072;
         m_cfg.qwen4Mode = "nvfp4";
@@ -991,11 +1022,7 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
-        if (oblit) {
-            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
-        } else {
-            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
-        }
+        m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
     } else if (presetId == "qwen4_instant") {
         m_cfg.ctx = 131072;
         m_cfg.qwen4Mode = "nvfp4";
@@ -1007,11 +1034,7 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
-        if (oblit) {
-            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.80; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
-        } else {
-            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
-        }
+        m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
     } else if (presetId == "qwen4_quality") {
         m_cfg.ctx = 65536;
         m_cfg.qwen4Mode = "fp8";
@@ -1023,11 +1046,7 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
-        if (oblit) {
-            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
-        } else {
-            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
-        }
+        m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
     } else if (presetId == "qwen4_ultralong") {
         m_cfg.ctx = 262144;
         m_cfg.qwen4Mode = "nvfp4";
@@ -1039,11 +1058,22 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
         m_cfg.qwen4Lookup = true;
-        if (oblit) {
-            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
-        } else {
-            m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
-        }
+        m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
+    } else if (presetId == "qwen4_decompile") {
+        m_cfg.ctx = 131072;
+        m_cfg.maxOut = 16384;
+        m_cfg.qwen4Mode = "nvfp4";
+        m_cfg.qwen4Kv = "q4";
+        m_cfg.qwen4Effort = "low";
+        m_cfg.qwen4Basin = false;
+        m_cfg.qwen4VramLayers = 0;
+        m_cfg.qwen4Ple = true;
+        m_cfg.qwen4Mtp = 1;
+        m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Lookup = true;
+        m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
+        m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 2048;
     } else if (presetId == "daily") {
         m_cfg.ctx = 131072;
         m_cfg.basin = true;
@@ -1115,12 +1145,8 @@ void Backend::resetDefaults() {
         m_cfg.model = curModel;
         m_cfg.maxOut = 16384;
         if (curModel == "qwen4-obliterated" || curModel == "qwen4-35b-a3b-obliterated") {
-            m_cfg.qwen4Temp = 0.70;
-            m_cfg.qwen4TopP = 0.95;
-            m_cfg.qwen4MinP = 0.08;
-            m_cfg.qwen4TopK = 0;
             emit configChanged();
-            setStatus(tr("Reset to Daily Driver defaults (Qwen4-35B-A3B OBLITERATED)"));
+            setStatus(tr("Reset to Daily Driver defaults (Qwen4-35B-A3B Uncensored · DealignAI)"));
             return;
         }
         emit configChanged();
@@ -1447,23 +1473,15 @@ void Backend::setStatus(const QString &msg, bool error) {
 
 void Backend::setModel(const QString &v) {
     if (m_cfg.model == v) return;
-    const bool toOblit = (v == "qwen4-obliterated" || v == "qwen4-35b-a3b-obliterated");
-    const bool toStockQ4 = (v == "qwen4" || v == "qwen4-35b-a3b");
-    const bool atStockSampling = almostEqual(m_cfg.qwen4Temp, 1.00) && almostEqual(m_cfg.qwen4TopP, 0.95)
-        && almostEqual(m_cfg.qwen4MinP, 0.00) && m_cfg.qwen4TopK == 20;
-    const bool atOblitSampling =
+    const bool toQwen4 = (v == "qwen4" || v == "qwen4-35b-a3b"
+        || v == "qwen4-obliterated" || v == "qwen4-35b-a3b-obliterated");
+    const bool atLegacyOblitSampling =
         (almostEqual(m_cfg.qwen4Temp, 0.70) && almostEqual(m_cfg.qwen4TopP, 0.95)
          && almostEqual(m_cfg.qwen4MinP, 0.08) && m_cfg.qwen4TopK == 0)
         || (almostEqual(m_cfg.qwen4Temp, 0.70) && almostEqual(m_cfg.qwen4TopP, 0.80)
             && almostEqual(m_cfg.qwen4MinP, 0.00) && m_cfg.qwen4TopK == 20);
     m_cfg.model = v;
-    if (toOblit && atStockSampling) {
-        if (m_cfg.qwen4Effort == "off") {
-            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.80; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
-        } else {
-            m_cfg.qwen4Temp = 0.70; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.08; m_cfg.qwen4TopK = 0;
-        }
-    } else if (toStockQ4 && atOblitSampling) {
+    if (toQwen4 && atLegacyOblitSampling) {
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
     }
     emit configChanged();
@@ -1699,5 +1717,17 @@ void Backend::setQwen4TopK(int v) {
     v = qBound(0, v, 200);
     if (m_cfg.qwen4TopK == v) return;
     m_cfg.qwen4TopK = v;
+    emit configChanged();
+}
+void Backend::setQwen4PresencePenalty(double v) {
+    v = qBound(0.0, v, 3.0);
+    if (almostEqual(m_cfg.qwen4PresencePenalty, v)) return;
+    m_cfg.qwen4PresencePenalty = v;
+    emit configChanged();
+}
+void Backend::setQwen4MaxThinkTokens(int v) {
+    v = qBound(-1, v, 65536);
+    if (m_cfg.qwen4MaxThinkTokens == v) return;
+    m_cfg.qwen4MaxThinkTokens = v;
     emit configChanged();
 }
