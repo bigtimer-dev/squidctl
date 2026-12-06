@@ -290,7 +290,7 @@ QVariantList Backend::presets() const {
                     {"name", tr("Daily Driver (OBLITERATED)")},
                     {"badge", tr("Recommended")},
                     {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · T=0.70 · min_p=0.08")},
-                    {"metrics", tr("91–101 tok/s · 3,129 cached · 27× prefix TTFT · 0/842 refusals · 0-VRAM ViT")},
+                    {"metrics", tr("91–101 tok/s · 1.1–1.2K tok/s prefill · 3,129 cached · 27× prefix TTFT · 0/842 refusals")},
                     {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + verified OBLITERATED thinking sampling (T=0.70, min_p=0.08, top_k=0).")}
                 },
                 QVariantMap{
@@ -329,7 +329,7 @@ QVariantList Backend::presets() const {
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
                 {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup + Vision")},
-                {"metrics", tr("~100 tok/s (peak 104–106) · 76–78 tok/s @ 64K · 27× prefix TTFT · 3,129 cached")},
+                {"metrics", tr("~100 tok/s · 78–81 tok/s @ 64K · 1.1–1.2K tok/s prefill · 27× prefix TTFT · 3,129 cached")},
                 {"notes", tr("Best balance of speed, accuracy, native vision, PrefixStore, and 128K context on 8 GB VRAM.")}
             },
             QVariantMap{
@@ -533,9 +533,9 @@ void Backend::refreshModels() {
     };
     const KnownModel known[] = {
         {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Qwen/Qwen4-35B-A3B (RadixArk NVFP4)",
-         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · ~100 tok/s w/ host-MoE MTP+Lookup · 76–78 tok/s @ 64K · 27× prefix TTFT", "squid-qwen4"},
+         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · ~100 tok/s w/ MTP+Lookup · 1.1–1.2K tok/s prefill · 27× prefix TTFT", "squid-qwen4"},
         {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B OBLITERATED", "OBLITERATUS/Qwen4-35B-A3B-OBLITERATED (NVFP4)",
-         "Refusal-removed zero-LoRA Qwen4-35B-A3B · 91–101 tok/s w/ MTP+Lookup · 0/842 hard refusals · Rec: T=0.70, min_p=0.08, top_k=0", "squid-qwen4"},
+         "Refusal-removed zero-LoRA Qwen4-35B-A3B · 91–101 tok/s · 1.1–1.2K tok/s prefill · 0/842 refusals · Rec: T=0.70, min_p=0.08", "squid-qwen4"},
         {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit/Inkblot-2-mini",
          "327 BF16/FP32 loop-control/attn/router edits · 6/7 kv_problem_bench · 45% fewer thinking tokens", "squid5090"},
         {"caveling", "caveling-2-mini-uncensored-squid", "Caveling-2-Mini", "caveman-so/caveling-2-mini",
