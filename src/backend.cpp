@@ -300,7 +300,7 @@ QVariantList Backend::presets() const {
                     {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
                     {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · pres=1.0 · ThinkGuard")},
-                    {"metrics", tr("~102–134 tok/s · 121–123 tok/s @ 64K · 1.1–1.2K prefill · 3,095 cached")},
+                    {"metrics", tr("~106–165 tok/s · 139–140 tok/s @ 64K · 1.15–1.23K prefill · 3,095 cached")},
                     {"notes", tr("DFlash 2 block-8 adaptive draft (NVFP4, 159 MiB VRAM, 98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, p=0.95, k=20, pres=1.0) with ThinkGuard.")}
                 },
                 QVariantMap{
@@ -309,7 +309,7 @@ QVariantList Backend::presets() const {
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
                     {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · effort=off · pres=1.0")},
-                    {"metrics", tr("~120+ tok/s code · zero thinking delay · 3,095 cached · 126 MiB free")},
+                    {"metrics", tr("~128–156 tok/s code · zero thinking delay · 3,095 cached · 126 MiB free")},
                     {"notes", tr("Disables default thinking block for instant replies, autocomplete, and simple `-O0` tasks with DFlash 2 + Prompt Lookup. For multi-step `-O2` decompilation, prefer Preset 5 (Decompile).")}
                 },
                 QVariantMap{
@@ -348,7 +348,7 @@ QVariantList Backend::presets() const {
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
                 {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup + pres=1.0")},
-                {"metrics", tr("120–134 tok/s math/code · 121–123 tok/s @ 64K · 1.1–1.2K prefill · 3,095 cached")},
+                {"metrics", tr("128–165 tok/s math/code · 139–140 tok/s @ 64K · 1.15–1.23K prefill · 3,095 cached")},
                 {"notes", tr("Best balance of speed, accuracy, DFlash 2 block-8 adaptive speculation (159 MiB VRAM), native vision, PrefixStore, ThinkGuard, and 128K context on 8 GB VRAM.")}
             },
             QVariantMap{
@@ -357,7 +357,7 @@ QVariantList Backend::presets() const {
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
                 {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + effort=off · pres=1.0")},
-                {"metrics", tr("~120+ tok/s code · zero thinking delay · 3,095 cached · 126 MiB free VRAM")},
+                {"metrics", tr("~128–156 tok/s code · zero thinking delay · 3,095 cached · 126 MiB free VRAM")},
                 {"notes", tr("Disables default thinking block for instant answers and autocomplete with DFlash 2 + Prompt Lookup. For multi-step `-O2` decompilation, use Preset 5.")}
             },
             QVariantMap{
