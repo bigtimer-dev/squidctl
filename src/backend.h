@@ -48,6 +48,9 @@ struct SquidConfig {
     bool qwen4Ple = true;
     int qwen4Mtp = 1;
     int qwen4MtpVocab = 98304;
+    bool qwen4Dflash2 = true;
+    QString qwen4Dflash2Mode = "nvfp4";
+    int qwen4Dflash2Vocab = 98304;
     bool qwen4Lookup = true;
     int qwen4PrefixRamMb = 2048;
     QString qwen4PrefixDir;
@@ -57,6 +60,11 @@ struct SquidConfig {
     int qwen4TopK = 20;
     double qwen4PresencePenalty = 1.0;
     int qwen4MaxThinkTokens = 0;
+    bool qwen4Loop4hc = false;
+    int qwen4Loop4hcPasses = 3;
+    bool qwen4Loop4hcSplit = true;
+    double qwen4Loop4hcCd = 0.0;
+    bool qwen4Loop4hcMtpAdapter = true;
 
     bool operator==(const SquidConfig &o) const;
     bool operator!=(const SquidConfig &o) const { return !(*this == o); }
@@ -112,6 +120,9 @@ class Backend : public QObject {
     Q_PROPERTY(bool qwen4Ple READ qwen4Ple WRITE setQwen4Ple NOTIFY configChanged)
     Q_PROPERTY(int qwen4Mtp READ qwen4Mtp WRITE setQwen4Mtp NOTIFY configChanged)
     Q_PROPERTY(int qwen4MtpVocab READ qwen4MtpVocab WRITE setQwen4MtpVocab NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Dflash2 READ qwen4Dflash2 WRITE setQwen4Dflash2 NOTIFY configChanged)
+    Q_PROPERTY(QString qwen4Dflash2Mode READ qwen4Dflash2Mode WRITE setQwen4Dflash2Mode NOTIFY configChanged)
+    Q_PROPERTY(int qwen4Dflash2Vocab READ qwen4Dflash2Vocab WRITE setQwen4Dflash2Vocab NOTIFY configChanged)
     Q_PROPERTY(bool qwen4Lookup READ qwen4Lookup WRITE setQwen4Lookup NOTIFY configChanged)
     Q_PROPERTY(int qwen4PrefixRamMb READ qwen4PrefixRamMb WRITE setQwen4PrefixRamMb NOTIFY configChanged)
     Q_PROPERTY(QString qwen4PrefixDir READ qwen4PrefixDir WRITE setQwen4PrefixDir NOTIFY configChanged)
@@ -121,6 +132,11 @@ class Backend : public QObject {
     Q_PROPERTY(int qwen4TopK READ qwen4TopK WRITE setQwen4TopK NOTIFY configChanged)
     Q_PROPERTY(double qwen4PresencePenalty READ qwen4PresencePenalty WRITE setQwen4PresencePenalty NOTIFY configChanged)
     Q_PROPERTY(int qwen4MaxThinkTokens READ qwen4MaxThinkTokens WRITE setQwen4MaxThinkTokens NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Loop4hc READ qwen4Loop4hc WRITE setQwen4Loop4hc NOTIFY configChanged)
+    Q_PROPERTY(int qwen4Loop4hcPasses READ qwen4Loop4hcPasses WRITE setQwen4Loop4hcPasses NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Loop4hcSplit READ qwen4Loop4hcSplit WRITE setQwen4Loop4hcSplit NOTIFY configChanged)
+    Q_PROPERTY(double qwen4Loop4hcCd READ qwen4Loop4hcCd WRITE setQwen4Loop4hcCd NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4Loop4hcMtpAdapter READ qwen4Loop4hcMtpAdapter WRITE setQwen4Loop4hcMtpAdapter NOTIFY configChanged)
 
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
@@ -189,6 +205,9 @@ public:
     bool qwen4Ple() const { return m_cfg.qwen4Ple; }
     int qwen4Mtp() const { return m_cfg.qwen4Mtp; }
     int qwen4MtpVocab() const { return m_cfg.qwen4MtpVocab; }
+    bool qwen4Dflash2() const { return m_cfg.qwen4Dflash2; }
+    QString qwen4Dflash2Mode() const { return m_cfg.qwen4Dflash2Mode; }
+    int qwen4Dflash2Vocab() const { return m_cfg.qwen4Dflash2Vocab; }
     bool qwen4Lookup() const { return m_cfg.qwen4Lookup; }
     int qwen4PrefixRamMb() const { return m_cfg.qwen4PrefixRamMb; }
     QString qwen4PrefixDir() const { return m_cfg.qwen4PrefixDir; }
@@ -198,6 +217,11 @@ public:
     int qwen4TopK() const { return m_cfg.qwen4TopK; }
     double qwen4PresencePenalty() const { return m_cfg.qwen4PresencePenalty; }
     int qwen4MaxThinkTokens() const { return m_cfg.qwen4MaxThinkTokens; }
+    bool qwen4Loop4hc() const { return m_cfg.qwen4Loop4hc; }
+    int qwen4Loop4hcPasses() const { return m_cfg.qwen4Loop4hcPasses; }
+    bool qwen4Loop4hcSplit() const { return m_cfg.qwen4Loop4hcSplit; }
+    double qwen4Loop4hcCd() const { return m_cfg.qwen4Loop4hcCd; }
+    bool qwen4Loop4hcMtpAdapter() const { return m_cfg.qwen4Loop4hcMtpAdapter; }
 
     bool dirty() const { return m_cfg != m_saved; }
     QString configPath() const { return m_configPath; }
@@ -247,6 +271,9 @@ public:
     void setQwen4Ple(bool v);
     void setQwen4Mtp(int v);
     void setQwen4MtpVocab(int v);
+    void setQwen4Dflash2(bool v);
+    void setQwen4Dflash2Mode(const QString &v);
+    void setQwen4Dflash2Vocab(int v);
     void setQwen4Lookup(bool v);
     void setQwen4PrefixRamMb(int v);
     void setQwen4PrefixDir(const QString &v);
@@ -256,6 +283,11 @@ public:
     void setQwen4TopK(int v);
     void setQwen4PresencePenalty(double v);
     void setQwen4MaxThinkTokens(int v);
+    void setQwen4Loop4hc(bool v);
+    void setQwen4Loop4hcPasses(int v);
+    void setQwen4Loop4hcSplit(bool v);
+    void setQwen4Loop4hcCd(double v);
+    void setQwen4Loop4hcMtpAdapter(bool v);
 
     Q_INVOKABLE void applyPreset(const QString &presetId);
     Q_INVOKABLE void resetDefaults();

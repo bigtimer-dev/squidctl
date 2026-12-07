@@ -193,6 +193,9 @@ private slots:
             backend.setQwen4Ple(false);
             backend.setQwen4Mtp(2);
             backend.setQwen4MtpVocab(131072);
+            backend.setQwen4Dflash2(false);
+            backend.setQwen4Dflash2Mode("fp8");
+            backend.setQwen4Dflash2Vocab(248320);
             backend.setQwen4Lookup(false);
             backend.setQwen4PrefixRamMb(4096);
             backend.setQwen4PrefixDir("/tmp/q4-prefix-test");
@@ -208,6 +211,7 @@ private slots:
             QVERIFY(backend.commandPreview().contains("QWEN4_PLE=0"));
             QVERIFY(backend.commandPreview().contains("QWEN4_MTP=2"));
             QVERIFY(backend.commandPreview().contains("QWEN4_MTP_VOCAB=131072"));
+            QVERIFY(backend.commandPreview().contains("QWEN4_DFLASH2=0"));
             QVERIFY(backend.commandPreview().contains("QWEN4_LOOKUP=0"));
             QVERIFY(backend.commandPreview().contains("QWEN4_PREFIX_RAM_MB=4096"));
             QVERIFY(backend.commandPreview().contains("QWEN4_PREFIX_DIR=/tmp/q4-prefix-test"));
@@ -242,6 +246,9 @@ private slots:
         QCOMPARE(reloaded.qwen4Ple(), false);
         QCOMPARE(reloaded.qwen4Mtp(), 2);
         QCOMPARE(reloaded.qwen4MtpVocab(), 131072);
+        QCOMPARE(reloaded.qwen4Dflash2(), false);
+        QCOMPARE(reloaded.qwen4Dflash2Mode(), QString("fp8"));
+        QCOMPARE(reloaded.qwen4Dflash2Vocab(), 248320);
         QCOMPARE(reloaded.qwen4Lookup(), false);
         QCOMPARE(reloaded.qwen4PrefixRamMb(), 4096);
         QCOMPARE(reloaded.qwen4PrefixDir(), QString("/tmp/q4-prefix-test"));
@@ -263,6 +270,9 @@ private slots:
         reloaded.applyPreset("qwen4_daily");
         QCOMPARE(reloaded.qwen4Mtp(), 1);
         QCOMPARE(reloaded.qwen4MtpVocab(), 98304);
+        QCOMPARE(reloaded.qwen4Dflash2(), true);
+        QCOMPARE(reloaded.qwen4Dflash2Mode(), QString("nvfp4"));
+        QCOMPARE(reloaded.qwen4Dflash2Vocab(), 98304);
         QCOMPARE(reloaded.qwen4Lookup(), true);
         QVERIFY(qAbs(reloaded.qwen4Temp() - 1.0) < 0.001);
         QVERIFY(qAbs(reloaded.qwen4TopP() - 0.95) < 0.001);

@@ -131,6 +131,102 @@ ApplicationWindow {
         TapHandler { onTapped: chip.clicked() }
     }
 
+    // Compact dark-themed SpinBox so `-`, the value, and `+` are always crisp and never
+    // clipped by Material's 56px default touch-target indicators or vertical field padding.
+    component CompactSpinBox: SpinBox {
+        id: spin
+        editable: true
+        implicitWidth: 124
+        implicitHeight: 32
+        font.pixelSize: 12
+        font.family: "monospace"
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 28
+        rightPadding: 28
+
+        background: Rectangle {
+            radius: win.smallRadius
+            color: spin.enabled ? "#1c1c22" : "#141418"
+            border.width: 1
+            border.color: spin.activeFocus ? theme.accent
+                        : (spin.hovered && spin.enabled ? "#3e3e4e" : win.borderColor)
+        }
+
+        contentItem: TextInput {
+            text: spin.displayText
+            font: spin.font
+            color: spin.enabled ? "#f0f0f5" : "#6c6c78"
+            selectionColor: theme.accent
+            selectedTextColor: theme.accentForeground
+            horizontalAlignment: Qt.AlignHCenter
+            verticalAlignment: Qt.AlignVCenter
+            readOnly: !spin.editable
+            validator: spin.validator
+            inputMethodHints: Qt.ImhFormattedNumbersOnly
+            selectByMouse: true
+            clip: true
+        }
+
+        down.indicator: Rectangle {
+            x: spin.mirrored ? spin.width - width - 1 : 1
+            y: 1
+            width: 27
+            height: spin.height - 2
+            radius: Math.max(0, win.smallRadius - 1)
+            color: spin.down.pressed ? "#30303e"
+                 : (spin.down.hovered && spin.enabled ? "#262632" : "transparent")
+
+            Rectangle {
+                anchors.right: spin.mirrored ? undefined : parent.right
+                anchors.left: spin.mirrored ? parent.left : undefined
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.topMargin: 4
+                anchors.bottomMargin: 4
+                width: 1
+                color: win.borderColor
+            }
+
+            Text {
+                anchors.centerIn: parent
+                text: "−"
+                font.pixelSize: 15
+                font.weight: Font.Medium
+                color: (spin.enabled && spin.value > spin.from) ? "#e8e8f2" : "#565664"
+            }
+        }
+
+        up.indicator: Rectangle {
+            x: spin.mirrored ? 1 : spin.width - width - 1
+            y: 1
+            width: 27
+            height: spin.height - 2
+            radius: Math.max(0, win.smallRadius - 1)
+            color: spin.up.pressed ? "#30303e"
+                 : (spin.up.hovered && spin.enabled ? "#262632" : "transparent")
+
+            Rectangle {
+                anchors.left: spin.mirrored ? undefined : parent.left
+                anchors.right: spin.mirrored ? parent.right : undefined
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.topMargin: 4
+                anchors.bottomMargin: 4
+                width: 1
+                color: win.borderColor
+            }
+
+            Text {
+                anchors.centerIn: parent
+                text: "+"
+                font.pixelSize: 15
+                font.weight: Font.Medium
+                color: (spin.enabled && spin.value < spin.to) ? "#e8e8f2" : "#565664"
+            }
+        }
+    }
+
     // Right-to-left languages mirror the window; Translator sets Qt.application.layoutDirection.
     Item {
         anchors.fill: parent
@@ -713,14 +809,13 @@ ApplicationWindow {
                                             OptionChip { label: "128K"; active: backend.ctx === 131072; onClicked: backend.ctx = 131072 }
                                             OptionChip { label: "256K"; active: backend.ctx === 262144; onClicked: { backend.ctx = 262144; backend.qwen4Basin = true } }
                                             OptionChip { label: "512K"; active: backend.ctx === 524288; onClicked: { backend.ctx = 524288; backend.qwen4Basin = true } }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 4096
                                                 to: 1048576
                                                 stepSize: 4096
                                                 editable: true
                                                 value: backend.ctx
-                                                implicitWidth: 132
-                                                implicitHeight: 32
+                                                implicitWidth: 136
                                                 onValueModified: backend.ctx = value
                                             }
                                         }
@@ -745,14 +840,13 @@ ApplicationWindow {
                                             OptionChip { label: "16K"; active: backend.maxOut === 16384; onClicked: backend.maxOut = 16384 }
                                             OptionChip { label: "32K"; active: backend.maxOut === 32768; onClicked: backend.maxOut = 32768 }
                                             OptionChip { label: "64K"; active: backend.maxOut === 65536; onClicked: backend.maxOut = 65536 }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 1024
                                                 to: 131072
                                                 stepSize: 4096
                                                 editable: true
                                                 value: backend.maxOut
-                                                implicitWidth: 132
-                                                implicitHeight: 32
+                                                implicitWidth: 136
                                                 onValueModified: backend.maxOut = value
                                             }
                                         }
@@ -898,15 +992,44 @@ ApplicationWindow {
                                             spacing: 6
                                             OptionChip { label: qsTr("Global Top-K (0)"); active: backend.qwen4VramLayers === 0; onClicked: backend.qwen4VramLayers = 0 }
                                             OptionChip { label: "10L"; active: backend.qwen4VramLayers === 10; onClicked: backend.qwen4VramLayers = 10 }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 0
                                                 to: 12
                                                 editable: true
                                                 value: backend.qwen4VramLayers
-                                                implicitWidth: 108
-                                                implicitHeight: 32
+                                                implicitWidth: 112
                                                 onValueModified: backend.qwen4VramLayers = value
                                             }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // DFlash 2 Parallel Block-8 Speculative Decoding (QWEN4_DFLASH2)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 1
+                                                Text { text: qsTr("DFlash 2 Block-8 Speculation (QWEN4_DFLASH2)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                                Text { text: qsTr("Adaptive {2,7} parallel draft (~120–134 tok/s math/code & 64K, 159 MiB VRAM in NVFP4; supersedes MTP)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            }
+                                            Switch {
+                                                checked: backend.qwen4Dflash2
+                                                onToggled: backend.qwen4Dflash2 = checked
+                                            }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            visible: backend.qwen4Dflash2
+                                            OptionChip { label: qsTr("NVFP4 (159M)"); active: backend.qwen4Dflash2Mode === "nvfp4"; onClicked: backend.qwen4Dflash2Mode = "nvfp4" }
+                                            OptionChip { label: qsTr("FP8 (271M)"); active: backend.qwen4Dflash2Mode === "fp8"; onClicked: backend.qwen4Dflash2Mode = "fp8" }
+                                            OptionChip { label: qsTr("Exact BF16 (526M)"); active: backend.qwen4Dflash2Mode === "exact"; onClicked: backend.qwen4Dflash2Mode = "exact" }
                                         }
                                     }
 
@@ -928,13 +1051,12 @@ ApplicationWindow {
                                             OptionChip { label: qsTr("Off (0)"); active: backend.qwen4Mtp === 0; onClicked: backend.qwen4Mtp = 0 }
                                             OptionChip { label: qsTr("1-Step (1)"); active: backend.qwen4Mtp === 1; onClicked: backend.qwen4Mtp = 1 }
                                             OptionChip { label: "2"; active: backend.qwen4Mtp === 2; onClicked: backend.qwen4Mtp = 2 }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 0
                                                 to: 7
                                                 editable: true
                                                 value: backend.qwen4Mtp
-                                                implicitWidth: 108
-                                                implicitHeight: 32
+                                                implicitWidth: 112
                                                 onValueModified: backend.qwen4Mtp = value
                                             }
                                         }
@@ -960,6 +1082,40 @@ ApplicationWindow {
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
 
+                                    // Loop4-HC v3.0 Recurrent Depth Sidecar (QWEN4_LOOP4HC)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 1
+                                                Text { text: qsTr("Loop4-HC v3.0 Recurrent Depth (QWEN4_LOOP4HC)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                                Text { text: qsTr("Zero-LoRA Depth-AttnRes loop over L12..27 (0 VRAM when off · +~0.75 GiB VRAM at T=3)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            }
+                                            Switch {
+                                                checked: backend.qwen4Loop4hc
+                                                onToggled: backend.qwen4Loop4hc = checked
+                                            }
+                                        }
+                                        Flow {
+                                            visible: backend.qwen4Loop4hc
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: qsTr("Prompt-Split"); active: backend.qwen4Loop4hcSplit; onClicked: backend.qwen4Loop4hcSplit = true }
+                                            OptionChip { label: qsTr("Uniform"); active: !backend.qwen4Loop4hcSplit; onClicked: backend.qwen4Loop4hcSplit = false }
+                                            OptionChip { label: "T=2"; active: backend.qwen4Loop4hcPasses === 2; onClicked: backend.qwen4Loop4hcPasses = 2 }
+                                            OptionChip { label: "T=3"; active: backend.qwen4Loop4hcPasses === 3; onClicked: backend.qwen4Loop4hcPasses = 3 }
+                                            OptionChip { label: "CD 0.00"; active: Math.abs(backend.qwen4Loop4hcCd) < 0.01; onClicked: backend.qwen4Loop4hcCd = 0.0 }
+                                            OptionChip { label: "CD 0.15"; active: Math.abs(backend.qwen4Loop4hcCd - 0.15) < 0.01; onClicked: backend.qwen4Loop4hcCd = 0.15 }
+                                            OptionChip { label: qsTr("MTP Adapter"); active: backend.qwen4Loop4hcMtpAdapter; onClicked: backend.qwen4Loop4hcMtpAdapter = !backend.qwen4Loop4hcMtpAdapter }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
                                     // API Port (PORT)
                                     RowLayout {
                                         Layout.fillWidth: true
@@ -970,13 +1126,12 @@ ApplicationWindow {
                                             Text { text: qsTr("API Port (PORT)"); color: "#e8e8f0"; font.pixelSize: 13 }
                                             Text { text: "http://127.0.0.1:" + backend.port + "/v1"; color: win.mutedText; font.pixelSize: 11 }
                                         }
-                                        SpinBox {
+                                        CompactSpinBox {
                                             from: 1024
                                             to: 65535
                                             editable: true
                                             value: backend.port
-                                            implicitWidth: 116
-                                            implicitHeight: 32
+                                            implicitWidth: 124
                                             onValueModified: backend.port = value
                                         }
                                     }
@@ -1026,23 +1181,25 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_MTP_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_MTP_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 248320; stepSize: 16384; editable: true
                                                 enabled: backend.qwen4Mtp > 0
                                                 value: backend.qwen4MtpVocab
-                                                implicitWidth: 124
+                                                implicitWidth: 132
+                                                Layout.minimumWidth: 132
                                                 onValueModified: backend.qwen4MtpVocab = value
                                             }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_PREFIX_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_PREFIX_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 65536; stepSize: 512; editable: true
                                                 value: backend.qwen4PrefixRamMb
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.qwen4PrefixRamMb = value
                                             }
                                         }
@@ -1073,23 +1230,25 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_IMAGE_MAX_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_IMAGE_MAX_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 64; to: 4096; stepSize: 100; editable: true
                                                 enabled: backend.vision
                                                 value: backend.imageMaxTokens
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.imageMaxTokens = value
                                             }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_TEMP"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_TEMP"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 200; stepSize: 5; editable: true
                                                 value: Math.round(backend.qwen4Temp * 100)
-                                                implicitWidth: 106
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 textFromValue: function(v) { return (v / 100.0).toFixed(2) }
                                                 valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
                                                 onValueModified: backend.qwen4Temp = value / 100.0
@@ -1098,11 +1257,12 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_TOP_P"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_TOP_P"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 5; to: 100; stepSize: 5; editable: true
                                                 value: Math.round(backend.qwen4TopP * 100)
-                                                implicitWidth: 106
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 textFromValue: function(v) { return (v / 100.0).toFixed(2) }
                                                 valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
                                                 onValueModified: backend.qwen4TopP = value / 100.0
@@ -1111,11 +1271,12 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_MIN_P"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_MIN_P"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 100; stepSize: 1; editable: true
                                                 value: Math.round(backend.qwen4MinP * 100)
-                                                implicitWidth: 106
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 textFromValue: function(v) { return (v / 100.0).toFixed(2) }
                                                 valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
                                                 onValueModified: backend.qwen4MinP = value / 100.0
@@ -1124,22 +1285,24 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_TOP_K"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_TOP_K"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 200; stepSize: 5; editable: true
                                                 value: backend.qwen4TopK
-                                                implicitWidth: 106
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.qwen4TopK = value
                                             }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_PRESENCE_PENALTY"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_PRESENCE_PENALTY"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 300; stepSize: 10; editable: true
                                                 value: Math.round(backend.qwen4PresencePenalty * 100)
-                                                implicitWidth: 106
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 textFromValue: function(v) { return (v / 100.0).toFixed(2) }
                                                 valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
                                                 onValueModified: backend.qwen4PresencePenalty = value / 100.0
@@ -1148,11 +1311,12 @@ ApplicationWindow {
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_MAX_THINK_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_MAX_THINK_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: -1; to: 32768; stepSize: 512; editable: true
                                                 value: backend.qwen4MaxThinkTokens
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.qwen4MaxThinkTokens = value
                                             }
                                         }
@@ -1163,10 +1327,12 @@ ApplicationWindow {
                                             font.pixelSize: 11
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
+                                            Layout.columnSpan: win.width >= 1060 ? 2 : 1
                                         }
 
                                         Flow {
                                             Layout.fillWidth: true
+                                            Layout.columnSpan: win.width >= 1060 ? 2 : 1
                                             spacing: 6
                                             OptionChip {
                                                 label: qsTr("Stock / Decompile (T=1.0, k=20, pres=1.0)")
@@ -1240,14 +1406,13 @@ ApplicationWindow {
                                             OptionChip { label: "64K"; active: backend.ctx === 65536; onClicked: backend.ctx = 65536 }
                                             OptionChip { label: "128K"; active: backend.ctx === 131072; onClicked: backend.ctx = 131072 }
                                             OptionChip { label: "256K"; active: backend.ctx === 262144; onClicked: backend.ctx = 262144 }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 4096
                                                 to: 262144
                                                 stepSize: 4096
                                                 editable: true
                                                 value: backend.ctx
-                                                implicitWidth: 132
-                                                implicitHeight: 32
+                                                implicitWidth: 136
                                                 onValueModified: backend.ctx = value
                                             }
                                         }
@@ -1272,14 +1437,13 @@ ApplicationWindow {
                                             OptionChip { label: "16K"; active: backend.maxOut === 16384; onClicked: backend.maxOut = 16384 }
                                             OptionChip { label: "32K"; active: backend.maxOut === 32768; onClicked: backend.maxOut = 32768 }
                                             OptionChip { label: "64K"; active: backend.maxOut === 65536; onClicked: backend.maxOut = 65536 }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 1024
                                                 to: 131072
                                                 stepSize: 4096
                                                 editable: true
                                                 value: backend.maxOut
-                                                implicitWidth: 132
-                                                implicitHeight: 32
+                                                implicitWidth: 136
                                                 onValueModified: backend.maxOut = value
                                             }
                                         }
@@ -1404,15 +1568,14 @@ ApplicationWindow {
                                                     backend.n2Value = 110
                                                 }
                                             }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 0
                                                 to: 256
                                                 stepSize: 4
                                                 editable: true
                                                 enabled: !backend.n2Auto && backend.basin && backend.fast
                                                 value: backend.n2Auto ? backend.effectiveN2 : backend.n2Value
-                                                implicitWidth: 116
-                                                implicitHeight: 32
+                                                implicitWidth: 120
                                                 onValueModified: backend.n2Value = value
                                             }
                                         }
@@ -1474,13 +1637,12 @@ ApplicationWindow {
                                             spacing: 6
                                             OptionChip { label: qsTr("Off (0)"); active: backend.mtp === 0; onClicked: backend.mtp = 0 }
                                             OptionChip { label: qsTr("Max (7)"); active: backend.mtp === 7; onClicked: backend.mtp = 7 }
-                                            SpinBox {
+                                            CompactSpinBox {
                                                 from: 0
                                                 to: 7
                                                 editable: true
                                                 value: backend.mtp
-                                                implicitWidth: 108
-                                                implicitHeight: 32
+                                                implicitWidth: 112
                                                 onValueModified: backend.mtp = value
                                             }
                                         }
@@ -1497,15 +1659,14 @@ ApplicationWindow {
                                             Text { text: qsTr("Demoted VRAM Experts (DEMOTE)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                             Text { text: qsTr("Coldest VRAM experts traded for hot cache slots"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                         }
-                                        SpinBox {
+                                        CompactSpinBox {
                                             from: 0
                                             to: 600
                                             stepSize: 25
                                             editable: true
                                             enabled: backend.fast
                                             value: backend.demote
-                                            implicitWidth: 116
-                                            implicitHeight: 32
+                                            implicitWidth: 120
                                             onValueModified: backend.demote = value
                                         }
                                     }
@@ -1521,13 +1682,12 @@ ApplicationWindow {
                                             Text { text: qsTr("API Port (PORT)"); color: "#e8e8f0"; font.pixelSize: 13 }
                                             Text { text: "http://127.0.0.1:" + backend.port + "/v1"; color: win.mutedText; font.pixelSize: 11 }
                                         }
-                                        SpinBox {
+                                        CompactSpinBox {
                                             from: 1024
                                             to: 65535
                                             editable: true
                                             value: backend.port
-                                            implicitWidth: 116
-                                            implicitHeight: 32
+                                            implicitWidth: 124
                                             onValueModified: backend.port = value
                                         }
                                     }
@@ -1580,12 +1740,13 @@ ApplicationWindow {
                                         // SQUID_BASIN_RESIDENT
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_BASIN_RESIDENT"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_BASIN_RESIDENT"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 512; to: 8192; stepSize: 256; editable: true
                                                 enabled: backend.basin
                                                 value: backend.basinResident
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.basinResident = value
                                             }
                                         }
@@ -1593,12 +1754,13 @@ ApplicationWindow {
                                         // SQUID_BASIN_CAP
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_BASIN_CAP"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_BASIN_CAP"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 1; to: 8; editable: true
                                                 enabled: backend.basin
                                                 value: backend.basinCap
-                                                implicitWidth: 100
+                                                implicitWidth: 112
+                                                Layout.minimumWidth: 112
                                                 onValueModified: backend.basinCap = value
                                             }
                                         }
@@ -1606,12 +1768,13 @@ ApplicationWindow {
                                         // SQUID_BASIN_ALPHA (0..100 scaled by 0.01)
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_BASIN_ALPHA"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_BASIN_ALPHA"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 100; stepSize: 5; editable: true
                                                 enabled: backend.basin
                                                 value: Math.round(backend.basinAlpha * 100)
-                                                implicitWidth: 106
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 textFromValue: function(v) { return (v / 100.0).toFixed(2) }
                                                 valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
                                                 onValueModified: backend.basinAlpha = value / 100.0
@@ -1621,7 +1784,7 @@ ApplicationWindow {
                                         // SQUID_BASIN_COFETCH
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_BASIN_COFETCH"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            Text { text: "SQUID_BASIN_COFETCH"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
                                             Switch {
                                                 enabled: backend.basin
                                                 checked: backend.basinCofetch
@@ -1632,11 +1795,12 @@ ApplicationWindow {
                                         // SQUID_DSPARK_RING
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_DSPARK_RING"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_DSPARK_RING"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 262144; stepSize: 4096; editable: true
                                                 value: backend.dsparkRing
-                                                implicitWidth: 118
+                                                implicitWidth: 132
+                                                Layout.minimumWidth: 132
                                                 onValueModified: backend.dsparkRing = value
                                             }
                                         }
@@ -1645,7 +1809,7 @@ ApplicationWindow {
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 6
-                                            Text { text: "SQUID_DRAFT_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            Text { text: "SQUID_DRAFT_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
                                             OptionChip { label: "auto"; active: backend.draftVocab === "auto"; onClicked: backend.draftVocab = "auto" }
                                             OptionChip { label: "full"; active: backend.draftVocab === "full"; onClicked: backend.draftVocab = "full" }
                                         }
@@ -1653,7 +1817,7 @@ ApplicationWindow {
                                         // SQUID_PREFIX_STORE
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_PREFIX_STORE"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
+                                            Text { text: "SQUID_PREFIX_STORE"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
                                             Switch {
                                                 checked: backend.prefixStore
                                                 onToggled: backend.prefixStore = checked
@@ -1663,12 +1827,13 @@ ApplicationWindow {
                                         // SQUID_PREFIX_CACHE_RAM_MB
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_PREFIX_CACHE_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_PREFIX_CACHE_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 65536; stepSize: 512; editable: true
                                                 enabled: backend.prefixStore
                                                 value: backend.prefixCacheRamMb
-                                                implicitWidth: 118
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.prefixCacheRamMb = value
                                             }
                                         }
@@ -1676,12 +1841,13 @@ ApplicationWindow {
                                         // SQUID_PREFIX_CACHE_DISK_MB
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_PREFIX_CACHE_DISK_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_PREFIX_CACHE_DISK_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 262144; stepSize: 1024; editable: true
                                                 enabled: backend.prefixStore
                                                 value: backend.prefixCacheDiskMb
-                                                implicitWidth: 118
+                                                implicitWidth: 132
+                                                Layout.minimumWidth: 132
                                                 onValueModified: backend.prefixCacheDiskMb = value
                                             }
                                         }
@@ -1689,23 +1855,25 @@ ApplicationWindow {
                                         // SQUID_VISION
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_MTP_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_MTP_VOCAB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 248320; stepSize: 16384; editable: true
                                                 enabled: backend.qwen4Mtp > 0
                                                 value: backend.qwen4MtpVocab
-                                                implicitWidth: 124
+                                                implicitWidth: 132
+                                                Layout.minimumWidth: 132
                                                 onValueModified: backend.qwen4MtpVocab = value
                                             }
                                         }
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "QWEN4_PREFIX_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "QWEN4_PREFIX_RAM_MB"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 0; to: 65536; stepSize: 512; editable: true
                                                 value: backend.qwen4PrefixRamMb
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.qwen4PrefixRamMb = value
                                             }
                                         }
@@ -1737,12 +1905,13 @@ ApplicationWindow {
                                         // SQUID_IMAGE_MAX_TOKENS
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_IMAGE_MAX_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_IMAGE_MAX_TOKENS"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 64; to: 4096; stepSize: 100; editable: true
                                                 enabled: backend.vision
                                                 value: backend.imageMaxTokens
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.imageMaxTokens = value
                                             }
                                         }
@@ -1750,11 +1919,12 @@ ApplicationWindow {
                                         // SQUID_HTTP_RECV_TIMEOUT_S
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_HTTP_RECV_TIMEOUT_S"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_HTTP_RECV_TIMEOUT_S"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 1; to: 3600; stepSize: 5; editable: true
                                                 value: backend.httpRecvTimeoutS
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.httpRecvTimeoutS = value
                                             }
                                         }
@@ -1762,11 +1932,12 @@ ApplicationWindow {
                                         // SQUID_HTTP_SEND_TIMEOUT_S
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "SQUID_HTTP_SEND_TIMEOUT_S"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true }
-                                            SpinBox {
+                                            Text { text: "SQUID_HTTP_SEND_TIMEOUT_S"; color: "#d6d6e2"; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+                                            CompactSpinBox {
                                                 from: 1; to: 3600; stepSize: 5; editable: true
                                                 value: backend.httpSendTimeoutS
-                                                implicitWidth: 114
+                                                implicitWidth: 124
+                                                Layout.minimumWidth: 124
                                                 onValueModified: backend.httpSendTimeoutS = value
                                             }
                                         }

@@ -84,6 +84,9 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && qwen4Ple == o.qwen4Ple
         && qwen4Mtp == o.qwen4Mtp
         && qwen4MtpVocab == o.qwen4MtpVocab
+        && qwen4Dflash2 == o.qwen4Dflash2
+        && qwen4Dflash2Mode == o.qwen4Dflash2Mode
+        && qwen4Dflash2Vocab == o.qwen4Dflash2Vocab
         && qwen4Lookup == o.qwen4Lookup
         && qwen4PrefixRamMb == o.qwen4PrefixRamMb
         && qwen4PrefixDir == o.qwen4PrefixDir
@@ -92,7 +95,12 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && almostEqual(qwen4MinP, o.qwen4MinP)
         && qwen4TopK == o.qwen4TopK
         && almostEqual(qwen4PresencePenalty, o.qwen4PresencePenalty)
-        && qwen4MaxThinkTokens == o.qwen4MaxThinkTokens;
+        && qwen4MaxThinkTokens == o.qwen4MaxThinkTokens
+        && qwen4Loop4hc == o.qwen4Loop4hc
+        && qwen4Loop4hcPasses == o.qwen4Loop4hcPasses
+        && qwen4Loop4hcSplit == o.qwen4Loop4hcSplit
+        && almostEqual(qwen4Loop4hcCd, o.qwen4Loop4hcCd)
+        && qwen4Loop4hcMtpAdapter == o.qwen4Loop4hcMtpAdapter;
 }
 
 Backend::Backend(const QString &configPath, const QString &modelsDir,
@@ -291,18 +299,18 @@ QVariantList Backend::presets() const {
                     {"shortcut", "1"},
                     {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup · pres=1.0 · ThinkGuard")},
-                    {"metrics", tr("~100 tok/s · 1.1–1.2K tok/s prefill · 3,129 cached · 90.0% MMLU-570 · 97.9% HB-240")},
-                    {"notes", tr("Host-MoE MTP (98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, p=0.95, k=20, pres=1.0) with ThinkGuard loop protection.")}
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · pres=1.0 · ThinkGuard")},
+                    {"metrics", tr("~102–134 tok/s · 121–123 tok/s @ 64K · 1.1–1.2K prefill · 3,095 cached")},
+                    {"notes", tr("DFlash 2 block-8 adaptive draft (NVFP4, 159 MiB VRAM, 98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, p=0.95, k=20, pres=1.0) with ThinkGuard.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_instant"},
                     {"shortcut", "2"},
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + MTP + Lookup · effort=off · pres=1.0")},
-                    {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free")},
-                    {"notes", tr("Disables default thinking block for instant replies, autocomplete, and simple `-O0` tasks. For multi-step `-O2` decompilation, prefer Preset 5 (Decompile) to avoid tool-call loops.")}
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · effort=off · pres=1.0")},
+                    {"metrics", tr("~120+ tok/s code · zero thinking delay · 3,095 cached · 126 MiB free")},
+                    {"notes", tr("Disables default thinking block for instant replies, autocomplete, and simple `-O0` tasks with DFlash 2 + Prompt Lookup. For multi-step `-O2` decompilation, prefer Preset 5 (Decompile).")}
                 },
                 QVariantMap{
                     {"id", "qwen4_quality"},
@@ -339,18 +347,18 @@ QVariantList Backend::presets() const {
                 {"shortcut", "1"},
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + Lookup + pres=1.0")},
-                {"metrics", tr("~100 tok/s · 78–81 tok/s @ 64K · 1.1–1.2K tok/s prefill · 27× prefix TTFT · 3,129 cached")},
-                {"notes", tr("Best balance of speed, accuracy, native vision, PrefixStore, ThinkGuard anti-loop protection, and 128K context on 8 GB VRAM.")}
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup + pres=1.0")},
+                {"metrics", tr("120–134 tok/s math/code · 121–123 tok/s @ 64K · 1.1–1.2K prefill · 3,095 cached")},
+                {"notes", tr("Best balance of speed, accuracy, DFlash 2 block-8 adaptive speculation (159 MiB VRAM), native vision, PrefixStore, ThinkGuard, and 128K context on 8 GB VRAM.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
                 {"shortcut", "2"},
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + Host-MoE MTP + effort=off · pres=1.0")},
-                {"metrics", tr("~100 tok/s · zero thinking delay · 3,129 cached · 126 MiB free VRAM")},
-                {"notes", tr("Disables default thinking block for instant answers and autocomplete with MTP + Prompt Lookup. For multi-step `-O2` decompilation, use Preset 5.")}
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + effort=off · pres=1.0")},
+                {"metrics", tr("~120+ tok/s code · zero thinking delay · 3,095 cached · 126 MiB free VRAM")},
+                {"notes", tr("Disables default thinking block for instant answers and autocomplete with DFlash 2 + Prompt Lookup. For multi-step `-O2` decompilation, use Preset 5.")}
             },
             QVariantMap{
                 {"id", "qwen4_quality"},
@@ -425,7 +433,9 @@ QVariantList Backend::presets() const {
 QString Backend::activePreset() const {
     if (isQwen4()) {
         if (m_cfg.qwen4VramLayers != 0 || !m_cfg.qwen4Ple
-            || m_cfg.qwen4Mtp != 1 || m_cfg.qwen4MtpVocab != 98304 || !m_cfg.qwen4Lookup)
+            || m_cfg.qwen4Mtp != 1 || m_cfg.qwen4MtpVocab != 98304
+            || !m_cfg.qwen4Dflash2 || m_cfg.qwen4Dflash2Mode != "nvfp4" || m_cfg.qwen4Dflash2Vocab != 98304
+            || !m_cfg.qwen4Lookup)
             return "custom";
         if (m_cfg.ctx == 131072 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
             && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high")
@@ -817,6 +827,9 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString(": \"${QWEN4_PLE:=%1}\"").arg(cfg.qwen4Ple ? "1" : "0");
     lines << QString(": \"${QWEN4_MTP:=%1}\"").arg(cfg.qwen4Mtp);
     lines << QString(": \"${QWEN4_MTP_VOCAB:=%1}\"").arg(cfg.qwen4MtpVocab);
+    lines << QString(": \"${QWEN4_DFLASH2:=%1}\"").arg(cfg.qwen4Dflash2 ? "1" : "0");
+    lines << QString(": \"${QWEN4_DFLASH2_MODE:=%1}\"").arg(shellQuoteValue(cfg.qwen4Dflash2Mode));
+    lines << QString(": \"${QWEN4_DFLASH2_VOCAB:=%1}\"").arg(cfg.qwen4Dflash2Vocab);
     lines << QString(": \"${QWEN4_LOOKUP:=%1}\"").arg(cfg.qwen4Lookup ? "1" : "0");
     lines << QString(": \"${QWEN4_PREFIX_RAM_MB:=%1}\"").arg(cfg.qwen4PrefixRamMb);
     if (!cfg.qwen4PrefixDir.isEmpty())
@@ -828,6 +841,11 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString(": \"${QWEN4_PRESENCE_PENALTY:=%1}\"").arg(QString::number(cfg.qwen4PresencePenalty, 'f', 2));
     if (cfg.qwen4MaxThinkTokens != 0)
         lines << QString(": \"${QWEN4_MAX_THINK_TOKENS:=%1}\"").arg(cfg.qwen4MaxThinkTokens);
+    lines << QString(": \"${QWEN4_LOOP4HC:=%1}\"").arg(cfg.qwen4Loop4hc ? "1" : "0");
+    lines << QString(": \"${QWEN4_LOOP4HC_PASSES:=%1}\"").arg(cfg.qwen4Loop4hcPasses);
+    lines << QString(": \"${QWEN4_LOOP4HC_SPLIT:=%1}\"").arg(cfg.qwen4Loop4hcSplit ? "1" : "0");
+    lines << QString(": \"${QWEN4_LOOP4HC_CD:=%1}\"").arg(QString::number(cfg.qwen4Loop4hcCd, 'f', 2));
+    lines << QString(": \"${QWEN4_LOOP4HC_MTP_ADAPTER:=%1}\"").arg(cfg.qwen4Loop4hcMtpAdapter ? "1" : "0");
     return lines.join('\n') + '\n';
 }
 
@@ -902,6 +920,9 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "QWEN4_PLE") cfg.qwen4Ple = (val != "0");
         else if (key == "QWEN4_MTP") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 7) cfg.qwen4Mtp = n; }
         else if (key == "QWEN4_MTP_VOCAB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 248320) cfg.qwen4MtpVocab = n; }
+        else if (key == "QWEN4_DFLASH2") cfg.qwen4Dflash2 = (val != "0");
+        else if (key == "QWEN4_DFLASH2_MODE" && (val == "nvfp4" || val == "fp8" || val == "exact")) cfg.qwen4Dflash2Mode = val;
+        else if (key == "QWEN4_DFLASH2_VOCAB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 248320) cfg.qwen4Dflash2Vocab = n; }
         else if (key == "QWEN4_LOOKUP") cfg.qwen4Lookup = (val != "0");
         else if (key == "QWEN4_PREFIX_RAM_MB") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 65536) cfg.qwen4PrefixRamMb = n; }
         else if (key == "QWEN4_PREFIX_DIR") cfg.qwen4PrefixDir = val;
@@ -911,6 +932,11 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "QWEN4_TOP_K") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 200) cfg.qwen4TopK = n; }
         else if (key == "QWEN4_PRESENCE_PENALTY") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 3.0) cfg.qwen4PresencePenalty = d; }
         else if (key == "QWEN4_MAX_THINK_TOKENS") { int n = val.toInt(&ok); if (ok && n >= -1 && n <= 65536) cfg.qwen4MaxThinkTokens = n; }
+        else if (key == "QWEN4_LOOP4HC") cfg.qwen4Loop4hc = (val != "0");
+        else if (key == "QWEN4_LOOP4HC_PASSES") { int n = val.toInt(&ok); if (ok && n >= 2 && n <= 3) cfg.qwen4Loop4hcPasses = n; }
+        else if (key == "QWEN4_LOOP4HC_SPLIT") cfg.qwen4Loop4hcSplit = (val != "0");
+        else if (key == "QWEN4_LOOP4HC_CD") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 1.0) cfg.qwen4Loop4hcCd = d; }
+        else if (key == "QWEN4_LOOP4HC_MTP_ADAPTER") cfg.qwen4Loop4hcMtpAdapter = (val != "0");
     }
     return cfg;
 }
@@ -937,6 +963,12 @@ QString Backend::commandPreview() const {
             env << QString("QWEN4_MTP=%1").arg(m_cfg.qwen4Mtp);
         if (m_cfg.qwen4Mtp > 0 && m_cfg.qwen4MtpVocab != 98304)
             env << QString("QWEN4_MTP_VOCAB=%1").arg(m_cfg.qwen4MtpVocab);
+        if (!m_cfg.qwen4Dflash2)
+            env << "QWEN4_DFLASH2=0";
+        if (m_cfg.qwen4Dflash2 && m_cfg.qwen4Dflash2Mode != "nvfp4")
+            env << QString("QWEN4_DFLASH2_MODE=%1").arg(m_cfg.qwen4Dflash2Mode);
+        if (m_cfg.qwen4Dflash2 && m_cfg.qwen4Dflash2Vocab != 98304)
+            env << QString("QWEN4_DFLASH2_VOCAB=%1").arg(m_cfg.qwen4Dflash2Vocab);
         if (!m_cfg.qwen4Lookup)
             env << "QWEN4_LOOKUP=0";
         if (m_cfg.qwen4PrefixRamMb != 2048)
@@ -955,6 +987,15 @@ QString Backend::commandPreview() const {
             env << QString("QWEN4_PRESENCE_PENALTY=%1").arg(QString::number(m_cfg.qwen4PresencePenalty, 'f', 2));
         if (m_cfg.qwen4MaxThinkTokens != 0)
             env << QString("QWEN4_MAX_THINK_TOKENS=%1").arg(m_cfg.qwen4MaxThinkTokens);
+        if (m_cfg.qwen4Loop4hc) {
+            env << "QWEN4_LOOP4HC=1";
+            env << QString("QWEN4_LOOP4HC_PASSES=%1").arg(m_cfg.qwen4Loop4hcPasses);
+            env << QString("QWEN4_LOOP4HC_SPLIT=%1").arg(m_cfg.qwen4Loop4hcSplit ? "1" : "0");
+            if (!almostEqual(m_cfg.qwen4Loop4hcCd, 0.0))
+                env << QString("QWEN4_LOOP4HC_CD=%1").arg(QString::number(m_cfg.qwen4Loop4hcCd, 'f', 2));
+            if (!m_cfg.qwen4Loop4hcMtpAdapter)
+                env << "QWEN4_LOOP4HC_MTP_ADAPTER=0";
+        }
         if (!m_cfg.vision)
             env << "SQUID_VISION=0";
         if (m_cfg.vision && m_cfg.imageMaxTokens != 1600)
@@ -1021,6 +1062,9 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Ple = true;
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Dflash2 = true;
+        m_cfg.qwen4Dflash2Mode = "nvfp4";
+        m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
@@ -1034,6 +1078,9 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Ple = true;
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Dflash2 = true;
+        m_cfg.qwen4Dflash2Mode = "nvfp4";
+        m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
@@ -1047,6 +1094,9 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Ple = true;
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Dflash2 = true;
+        m_cfg.qwen4Dflash2Mode = "nvfp4";
+        m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
@@ -1060,6 +1110,9 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Ple = true;
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Dflash2 = true;
+        m_cfg.qwen4Dflash2Mode = "nvfp4";
+        m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
@@ -1074,6 +1127,9 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Ple = true;
         m_cfg.qwen4Mtp = 1;
         m_cfg.qwen4MtpVocab = 98304;
+        m_cfg.qwen4Dflash2 = true;
+        m_cfg.qwen4Dflash2Mode = "nvfp4";
+        m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 2048;
@@ -1397,6 +1453,7 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
     static const QRegularExpression q4InitRe(R"(\[engine\] Qwen4 initialized max_ctx=(\d+)\s*\|\s*kv=([^|]+?)\s*\|.*free VRAM=(\d+ MiB))");
     static const QRegularExpression q4ModeRe(R"(\[weights\] Qwen4-35B-A3B loaded mode=(\S+))");
     static const QRegularExpression q4MtpRe(R"(\[weights\] Qwen4-35B-A3B loaded .*\|\s*MTP=(\S+))");
+    static const QRegularExpression q4Df2Re(R"(\[dflash2\] Loaded block-8 draft mode=(\S+))");
     static const QRegularExpression q4CacheRe(R"(\[dcache\] Qwen4 decode cache:\s*(\d+) host experts cached)");
     static const QRegularExpression q4PrefixRe(R"(\[prefix-store\] Enabled:.*RAM cap=(\d+) MiB\s*\|\s*disk=(\S+))");
     static const QRegularExpression q4VisOnRe(R"(\[vision\] Qwen4 vision on:\s*up to (\d+) tokens/image)");
@@ -1423,7 +1480,9 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
             parts << QString("mode=%1").arg(mm.captured(1));
         if (auto cm = lastMatch(q4CacheRe); cm.hasMatch())
             parts << QString("%1 cached").arg(cm.captured(1));
-        if (auto mtpm = lastMatch(q4MtpRe); mtpm.hasMatch() && mtpm.captured(1) != "off")
+        if (auto df2m = lastMatch(q4Df2Re); df2m.hasMatch())
+            parts << QString("DFlash2(%1)").arg(df2m.captured(1));
+        else if (auto mtpm = lastMatch(q4MtpRe); mtpm.hasMatch() && mtpm.captured(1) != "off")
             parts << QString("MTP=%1").arg(mtpm.captured(1));
         if (auto pm = lastMatch(q4PrefixRe); pm.hasMatch()) {
             const QString disk = pm.captured(2);
@@ -1681,6 +1740,23 @@ void Backend::setQwen4MtpVocab(int v) {
     m_cfg.qwen4MtpVocab = v;
     emit configChanged();
 }
+void Backend::setQwen4Dflash2(bool v) {
+    if (m_cfg.qwen4Dflash2 == v) return;
+    m_cfg.qwen4Dflash2 = v;
+    emit configChanged();
+}
+void Backend::setQwen4Dflash2Mode(const QString &v) {
+    if (v != "nvfp4" && v != "fp8" && v != "exact") return;
+    if (m_cfg.qwen4Dflash2Mode == v) return;
+    m_cfg.qwen4Dflash2Mode = v;
+    emit configChanged();
+}
+void Backend::setQwen4Dflash2Vocab(int v) {
+    v = qBound(0, v, 248320);
+    if (m_cfg.qwen4Dflash2Vocab == v) return;
+    m_cfg.qwen4Dflash2Vocab = v;
+    emit configChanged();
+}
 void Backend::setQwen4Lookup(bool v) {
     if (m_cfg.qwen4Lookup == v) return;
     m_cfg.qwen4Lookup = v;
@@ -1732,5 +1808,32 @@ void Backend::setQwen4MaxThinkTokens(int v) {
     v = qBound(-1, v, 65536);
     if (m_cfg.qwen4MaxThinkTokens == v) return;
     m_cfg.qwen4MaxThinkTokens = v;
+    emit configChanged();
+}
+void Backend::setQwen4Loop4hc(bool v) {
+    if (m_cfg.qwen4Loop4hc == v) return;
+    m_cfg.qwen4Loop4hc = v;
+    emit configChanged();
+}
+void Backend::setQwen4Loop4hcPasses(int v) {
+    v = qBound(2, v, 3);
+    if (m_cfg.qwen4Loop4hcPasses == v) return;
+    m_cfg.qwen4Loop4hcPasses = v;
+    emit configChanged();
+}
+void Backend::setQwen4Loop4hcSplit(bool v) {
+    if (m_cfg.qwen4Loop4hcSplit == v) return;
+    m_cfg.qwen4Loop4hcSplit = v;
+    emit configChanged();
+}
+void Backend::setQwen4Loop4hcCd(double v) {
+    v = qBound(0.0, v, 1.0);
+    if (almostEqual(m_cfg.qwen4Loop4hcCd, v)) return;
+    m_cfg.qwen4Loop4hcCd = v;
+    emit configChanged();
+}
+void Backend::setQwen4Loop4hcMtpAdapter(bool v) {
+    if (m_cfg.qwen4Loop4hcMtpAdapter == v) return;
+    m_cfg.qwen4Loop4hcMtpAdapter = v;
     emit configChanged();
 }
