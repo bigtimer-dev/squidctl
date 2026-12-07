@@ -1016,7 +1016,7 @@ ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 spacing: 1
                                                 Text { text: qsTr("DFlash 2 Block-8 Speculation (QWEN4_DFLASH2)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                                Text { text: qsTr("Adaptive {2,7} parallel draft (~120–134 tok/s math/code & 64K, 159 MiB VRAM in NVFP4; supersedes MTP)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                                Text { text: qsTr("Adaptive {2,7} + lossless Block Verification (142–196 tok/s code/math & 64K, 159 MiB VRAM; supersedes MTP)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                             }
                                             Switch {
                                                 checked: backend.qwen4Dflash2
@@ -1072,11 +1072,58 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 1
                                             Text { text: qsTr("Prompt Lookup N-Gram Speculation (QWEN4_LOOKUP)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                            Text { text: qsTr("Zero-VRAM prompt/output n-gram drafts that stack with MTP for code edits & tool calls"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Zero-VRAM prompt/output n-gram drafts that stack with DFlash 2 & MTP for code edits & tool calls"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                         }
                                         Switch {
                                             checked: backend.qwen4Lookup
                                             onToggled: backend.qwen4Lookup = checked
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Ada sm_89 FP8 Tensor Core Prefill (QWEN4_PREFILL_FP8)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Ada FP8 Tensor Core Prefill (QWEN4_PREFILL_FP8)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("Per-token row-scaled FP8 cuBLASLt prefill (1.20–1.29K tok/s @ 8K–64K, +11–17%, 0 extra VRAM)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Switch {
+                                            checked: backend.qwen4PrefillFp8
+                                            onToggled: backend.qwen4PrefillFp8 = checked
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderColor }
+
+                                    // Optional Cache-Aware MoE-Spec CPU Expert Budget (QWEN4_MOE_SPEC_BUDGET)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: qsTr("Cache-Aware MoE-Spec CPU Budget (QWEN4_MOE_SPEC_BUDGET)"); color: "#e8e8f0"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                            Text { text: qsTr("0 = Exact 0% loss (196 tok/s HE) · 12 = Coding turbo (206 tok/s HE, 83/108 parity) · 8 = Aggressive (229 tok/s, -4.4pp MMLU)"); color: win.mutedText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            OptionChip { label: qsTr("Exact (0)"); active: backend.qwen4MoeSpecBudget === 0; onClicked: backend.qwen4MoeSpecBudget = 0 }
+                                            OptionChip { label: qsTr("Coding (12)"); active: backend.qwen4MoeSpecBudget === 12; onClicked: backend.qwen4MoeSpecBudget = 12 }
+                                            OptionChip { label: qsTr("Turbo (8)"); active: backend.qwen4MoeSpecBudget === 8; onClicked: backend.qwen4MoeSpecBudget = 8 }
+                                            CompactSpinBox {
+                                                from: 0
+                                                to: 64
+                                                editable: true
+                                                value: backend.qwen4MoeSpecBudget
+                                                implicitWidth: 112
+                                                onValueModified: backend.qwen4MoeSpecBudget = value
+                                            }
                                         }
                                     }
 

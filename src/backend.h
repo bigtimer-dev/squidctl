@@ -65,6 +65,8 @@ struct SquidConfig {
     bool qwen4Loop4hcSplit = true;
     double qwen4Loop4hcCd = 0.0;
     bool qwen4Loop4hcMtpAdapter = true;
+    bool qwen4PrefillFp8 = true;
+    int qwen4MoeSpecBudget = 0;
 
     bool operator==(const SquidConfig &o) const;
     bool operator!=(const SquidConfig &o) const { return !(*this == o); }
@@ -137,6 +139,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool qwen4Loop4hcSplit READ qwen4Loop4hcSplit WRITE setQwen4Loop4hcSplit NOTIFY configChanged)
     Q_PROPERTY(double qwen4Loop4hcCd READ qwen4Loop4hcCd WRITE setQwen4Loop4hcCd NOTIFY configChanged)
     Q_PROPERTY(bool qwen4Loop4hcMtpAdapter READ qwen4Loop4hcMtpAdapter WRITE setQwen4Loop4hcMtpAdapter NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4PrefillFp8 READ qwen4PrefillFp8 WRITE setQwen4PrefillFp8 NOTIFY configChanged)
+    Q_PROPERTY(int qwen4MoeSpecBudget READ qwen4MoeSpecBudget WRITE setQwen4MoeSpecBudget NOTIFY configChanged)
 
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
@@ -222,6 +226,8 @@ public:
     bool qwen4Loop4hcSplit() const { return m_cfg.qwen4Loop4hcSplit; }
     double qwen4Loop4hcCd() const { return m_cfg.qwen4Loop4hcCd; }
     bool qwen4Loop4hcMtpAdapter() const { return m_cfg.qwen4Loop4hcMtpAdapter; }
+    bool qwen4PrefillFp8() const { return m_cfg.qwen4PrefillFp8; }
+    int qwen4MoeSpecBudget() const { return m_cfg.qwen4MoeSpecBudget; }
 
     bool dirty() const { return m_cfg != m_saved; }
     QString configPath() const { return m_configPath; }
@@ -288,6 +294,8 @@ public:
     void setQwen4Loop4hcSplit(bool v);
     void setQwen4Loop4hcCd(double v);
     void setQwen4Loop4hcMtpAdapter(bool v);
+    void setQwen4PrefillFp8(bool v);
+    void setQwen4MoeSpecBudget(int v);
 
     Q_INVOKABLE void applyPreset(const QString &presetId);
     Q_INVOKABLE void resetDefaults();

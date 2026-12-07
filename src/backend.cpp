@@ -100,7 +100,9 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && qwen4Loop4hcPasses == o.qwen4Loop4hcPasses
         && qwen4Loop4hcSplit == o.qwen4Loop4hcSplit
         && almostEqual(qwen4Loop4hcCd, o.qwen4Loop4hcCd)
-        && qwen4Loop4hcMtpAdapter == o.qwen4Loop4hcMtpAdapter;
+        && qwen4Loop4hcMtpAdapter == o.qwen4Loop4hcMtpAdapter
+        && qwen4PrefillFp8 == o.qwen4PrefillFp8
+        && qwen4MoeSpecBudget == o.qwen4MoeSpecBudget;
 }
 
 Backend::Backend(const QString &configPath, const QString &modelsDir,
@@ -299,9 +301,9 @@ QVariantList Backend::presets() const {
                     {"shortcut", "1"},
                     {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · pres=1.0 · ThinkGuard")},
-                    {"metrics", tr("~106–165 tok/s · 139–140 tok/s @ 64K · 1.15–1.23K prefill · 3,095 cached")},
-                    {"notes", tr("DFlash 2 block-8 adaptive draft (NVFP4, 159 MiB VRAM, 98K vocab) + Prompt Lookup + 2 GiB RAM PrefixStore + official Qwen4 sampling (T=1.0, p=0.95, k=20, pres=1.0) with ThinkGuard.")}
+                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 BlockVer + FP8 Prefill · pres=1.0")},
+                    {"metrics", tr("142–196 tok/s · 142–153 tok/s @ 64K · 1.20–1.29K prefill · 12.1 s load")},
+                    {"notes", tr("DFlash 2 block-8 adaptive draft with lossless Block Verification (+4–6% stochastic), cp.async fused TC NVFP4, Ada FP8 prefill, v2blend prior + bulk Bank-A, and ThinkGuard.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_instant"},
@@ -309,8 +311,8 @@ QVariantList Backend::presets() const {
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
                     {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · effort=off · pres=1.0")},
-                    {"metrics", tr("~128–156 tok/s code · zero thinking delay · 3,095 cached · 126 MiB free")},
-                    {"notes", tr("Disables default thinking block for instant replies, autocomplete, and simple `-O0` tasks with DFlash 2 + Prompt Lookup. For multi-step `-O2` decompilation, prefer Preset 5 (Decompile).")}
+                    {"metrics", tr("142–196 tok/s code (95% HumanEval) · zero thinking delay · 3,095 cached")},
+                    {"notes", tr("Disables default thinking block for instant replies and coding (196 tok/s HumanEval exact; optional MoE-Spec Budget=12 hits 206 tok/s). For multi-step `-O2` decompilation, prefer Preset 5.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_quality"},
@@ -347,9 +349,9 @@ QVariantList Backend::presets() const {
                 {"shortcut", "1"},
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup + pres=1.0")},
-                {"metrics", tr("128–165 tok/s math/code · 139–140 tok/s @ 64K · 1.15–1.23K prefill · 3,095 cached")},
-                {"notes", tr("Best balance of speed, accuracy, DFlash 2 block-8 adaptive speculation (159 MiB VRAM), native vision, PrefixStore, ThinkGuard, and 128K context on 8 GB VRAM.")}
+                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 BlockVer + FP8 Prefill · pres=1.0")},
+                {"metrics", tr("142–196 tok/s code/math · 142–153 tok/s @ 64K · 1.20–1.29K prefill · 12.1 s load")},
+                {"notes", tr("Best zero-loss speed & accuracy: DFlash 2 block-8 with lossless Block Verification, cp.async fused TC NVFP4, Ada FP8 prefill, bulk post-prefill Bank-A, native vision, PrefixStore, and 128K context.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
@@ -357,8 +359,8 @@ QVariantList Backend::presets() const {
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
                 {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + effort=off · pres=1.0")},
-                {"metrics", tr("~128–156 tok/s code · zero thinking delay · 3,095 cached · 126 MiB free VRAM")},
-                {"notes", tr("Disables default thinking block for instant answers and autocomplete with DFlash 2 + Prompt Lookup. For multi-step `-O2` decompilation, use Preset 5.")}
+                {"metrics", tr("142–196 tok/s code (95% HumanEval) · zero thinking delay · 3,095 cached")},
+                {"notes", tr("Disables default thinking block for instant coding & replies (196 tok/s HumanEval exact; optional MoE-Spec Budget=12 hits 206 tok/s). For multi-step `-O2` decompilation, use Preset 5.")}
             },
             QVariantMap{
                 {"id", "qwen4_quality"},
@@ -566,7 +568,7 @@ void Backend::refreshModels() {
     };
     const KnownModel known[] = {
         {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Qwen/Qwen4-35B-A3B (RadixArk NVFP4)",
-         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · ~100 tok/s w/ MTP+Lookup · 1.1–1.2K tok/s prefill · 27× prefix TTFT", "squid-qwen4"},
+         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · 142–196 tok/s w/ DFlash 2 BlockVer · 1.2–1.3K FP8 prefill · 12.1 s load", "squid-qwen4"},
         {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B Uncensored (DealignAI)", "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4",
          "Hessian-calibrated GPTQ-NVFP4 · #1 community uncensored · 90.0% MMLU-570 · 97.9% HB-240 · official T=1.0, p=0.95, k=20", "squid-qwen4"},
         {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit/Inkblot-2-mini",
@@ -846,6 +848,8 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString(": \"${QWEN4_LOOP4HC_SPLIT:=%1}\"").arg(cfg.qwen4Loop4hcSplit ? "1" : "0");
     lines << QString(": \"${QWEN4_LOOP4HC_CD:=%1}\"").arg(QString::number(cfg.qwen4Loop4hcCd, 'f', 2));
     lines << QString(": \"${QWEN4_LOOP4HC_MTP_ADAPTER:=%1}\"").arg(cfg.qwen4Loop4hcMtpAdapter ? "1" : "0");
+    lines << QString(": \"${QWEN4_PREFILL_FP8:=%1}\"").arg(cfg.qwen4PrefillFp8 ? "1" : "0");
+    lines << QString(": \"${QWEN4_MOE_SPEC_BUDGET:=%1}\"").arg(cfg.qwen4MoeSpecBudget);
     return lines.join('\n') + '\n';
 }
 
@@ -937,6 +941,8 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "QWEN4_LOOP4HC_SPLIT") cfg.qwen4Loop4hcSplit = (val != "0");
         else if (key == "QWEN4_LOOP4HC_CD") { double d = val.toDouble(&ok); if (ok && d >= 0.0 && d <= 1.0) cfg.qwen4Loop4hcCd = d; }
         else if (key == "QWEN4_LOOP4HC_MTP_ADAPTER") cfg.qwen4Loop4hcMtpAdapter = (val != "0");
+        else if (key == "QWEN4_PREFILL_FP8") cfg.qwen4PrefillFp8 = (val != "0");
+        else if (key == "QWEN4_MOE_SPEC_BUDGET") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 64) cfg.qwen4MoeSpecBudget = n; }
     }
     return cfg;
 }
@@ -996,6 +1002,10 @@ QString Backend::commandPreview() const {
             if (!m_cfg.qwen4Loop4hcMtpAdapter)
                 env << "QWEN4_LOOP4HC_MTP_ADAPTER=0";
         }
+        if (!m_cfg.qwen4PrefillFp8)
+            env << "QWEN4_PREFILL_FP8=0";
+        if (m_cfg.qwen4MoeSpecBudget > 0)
+            env << QString("QWEN4_MOE_SPEC_BUDGET=%1").arg(m_cfg.qwen4MoeSpecBudget);
         if (!m_cfg.vision)
             env << "SQUID_VISION=0";
         if (m_cfg.vision && m_cfg.imageMaxTokens != 1600)
@@ -1835,5 +1845,16 @@ void Backend::setQwen4Loop4hcCd(double v) {
 void Backend::setQwen4Loop4hcMtpAdapter(bool v) {
     if (m_cfg.qwen4Loop4hcMtpAdapter == v) return;
     m_cfg.qwen4Loop4hcMtpAdapter = v;
+    emit configChanged();
+}
+void Backend::setQwen4PrefillFp8(bool v) {
+    if (m_cfg.qwen4PrefillFp8 == v) return;
+    m_cfg.qwen4PrefillFp8 = v;
+    emit configChanged();
+}
+void Backend::setQwen4MoeSpecBudget(int v) {
+    v = qBound(0, v, 64);
+    if (m_cfg.qwen4MoeSpecBudget == v) return;
+    m_cfg.qwen4MoeSpecBudget = v;
     emit configChanged();
 }
