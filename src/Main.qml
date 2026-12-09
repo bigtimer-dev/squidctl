@@ -1535,7 +1535,7 @@ ApplicationWindow {
                                                  ? qsTr("Not installed (missing ~/Work/models/qwen4-35b-a3b-dflash2)")
                                                  : backend.qwen4Loop4hc
                                                    ? qsTr("Cannot be used while Loop4-HC Deep Reasoning is active")
-                                                   : qsTr("Parallel block-8 drafter (~142–196 tok/s)")
+                                                   : qsTr("Parallel block-8 + 1-fork lossless tree drafter (~150–197 tok/s)")
                                             onClicked: backend.selectQwen4Drafter("dflash2")
                                         }
                                         OptionChip {
@@ -2216,7 +2216,7 @@ ApplicationWindow {
                                     SettingHeader {
                                         title: qsTr("Prompt Lookup N-Gram Drafting")
                                         envVar: "QWEN4_LOOKUP"
-                                        description: qsTr("Zero-VRAM n-gram matcher that stacks with DFlash 2 & MTP for code edits.")
+                                        description: qsTr("Zero-VRAM 128K Suffix Automaton matcher that stacks with DFlash 2 & MTP for code edits.")
                                     }
                                     Switch {
                                         checked: backend.qwen4Lookup

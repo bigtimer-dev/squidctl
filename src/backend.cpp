@@ -456,8 +456,8 @@ QVariantList Backend::presets() const {
                     {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
                     {"subtitle", tr("Best balance of speed, quality & thinking for everyday use")},
-                    {"metrics", tr("128K context · High thinking · ~142–196 tok/s")},
-                    {"notes", tr("Uses fast DFlash 2 drafting, Q4 KV cache in VRAM, and loop-safe sampling.")}
+                    {"metrics", tr("128K context · High thinking · ~150–197 tok/s")},
+                    {"notes", tr("Uses DFlash 2 lossless 1-fork trees, 128K Suffix Automaton, Q4 KV in VRAM, and loop-safe sampling.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_instant"},
@@ -465,7 +465,7 @@ QVariantList Backend::presets() const {
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
                     {"subtitle", tr("Skips reasoning steps for immediate answers and quick edits")},
-                    {"metrics", tr("128K context · Thinking off · ~142–196 tok/s")},
+                    {"metrics", tr("128K context · Thinking off · ~150–197 tok/s")},
                     {"notes", tr("Best when you want instant replies without waiting for a thinking block.")}
                 },
                 QVariantMap{
@@ -504,8 +504,8 @@ QVariantList Backend::presets() const {
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
                 {"subtitle", tr("Best balance of speed, quality & thinking for everyday coding and chat")},
-                {"metrics", tr("128K context · High thinking · ~142–196 tok/s")},
-                {"notes", tr("Uses fast DFlash 2 drafting, Q4 KV cache in VRAM, native vision, and prefix caching.")}
+                {"metrics", tr("128K context · High thinking · ~150–197 tok/s")},
+                {"notes", tr("Uses DFlash 2 lossless 1-fork trees, 128K Suffix Automaton, Q4 KV in VRAM, native vision, and prefix caching.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
@@ -513,7 +513,7 @@ QVariantList Backend::presets() const {
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
                 {"subtitle", tr("Skips reasoning steps for immediate answers and quick coding")},
-                {"metrics", tr("128K context · Thinking off · ~142–196 tok/s")},
+                {"metrics", tr("128K context · Thinking off · ~150–197 tok/s")},
                 {"notes", tr("Zero thinking delay; great for quick questions and straightforward completions.")}
             },
             QVariantMap{
@@ -854,7 +854,7 @@ QString Backend::restartReason() const {
 }
 
 Backend::VramEstimate Backend::estimateVramFit() const {
-    constexpr double usableMib = 7730.0; // ~7,857 MiB RTX 4060 minus ~126 MiB safety floor
+    constexpr double usableMib = 7763.0; // ~7,857 MiB RTX 4060 minus 94 MiB safety floor (SQUID_DECODE_CACHE_KEEP_MB)
     if (isQwen4()) {
         double fixedMib = 900.0; // GDN state + activations + CUDA context
         if (m_cfg.qwen4Mode == "nvfp4") fixedMib += 1362.0;
@@ -1036,7 +1036,7 @@ void Backend::refreshModels() {
     };
     const KnownModel known[] = {
         {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Standard · Vision + Coding",
-         "Best all-around model · fast ~142–196 tok/s with DFlash 2", "squid-qwen4"},
+         "Best all-around model · fast ~150–197 tok/s with DFlash 2", "squid-qwen4"},
         {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B Uncensored", "DealignAI · Uncensored",
          "Uncensored Qwen4-35B-A3B · same speed & features as standard", "squid-qwen4"},
         {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit · Loop-Safe",

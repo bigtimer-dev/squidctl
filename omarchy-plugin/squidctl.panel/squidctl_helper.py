@@ -510,7 +510,7 @@ def build_status(env_path: str = ENV_PATH, models_dir: str = MODELS_DIR, log_pat
         drafter_val = effective_qwen4_drafter(cfg, addons)
         speed_opts = []
         if addons["hasDflash2"] and cfg["QWEN4_LOOP4HC"] == "0":
-            speed_opts.append({"value": "dflash2", "label": "DFlash 2 (Fastest)", "caption": "~142–196 tok/s"})
+            speed_opts.append({"value": "dflash2", "label": "DFlash 2 (Fastest)", "caption": "~150–197 tok/s"})
         speed_opts.extend([
             {"value": "mtp_2", "label": "MTP · 2-Step", "caption": "Balanced (~103 tok/s · ~59 w/ Loop4-HC)"},
             {"value": "mtp_3", "label": "MTP · 3-Step (Max)", "caption": "Fastest MTP (~111 tok/s median, 121 peak)"},
