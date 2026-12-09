@@ -27,6 +27,16 @@ Settings are saved atomically to `~/.config/squidctl/env`, which `~/Work/models/
 install -m 755 build/squidctl ~/.local/bin/squidctl
 ```
 
+## Omarchy bar plugin (`squidctl.panel`)
+
+An Omarchy Shell bar widget is included in [omarchy-plugin/squidctl.panel](omarchy-plugin/squidctl.panel) with a server On/Off switch, live GPU/VRAM & tok/s stats, quick Model/Preset/Thinking/Speed/Add-on controls, API URL copy, and one-click launch into full SquidCtl:
+
+```sh
+cp -r omarchy-plugin/squidctl.panel ~/.config/omarchy/plugins/squidctl.panel
+omarchy-plugin-validate ~/.config/omarchy/plugins/squidctl.panel
+omarchy-restart-shell
+```
+
 ## Keyboard shortcuts
 
 | Key | Action |

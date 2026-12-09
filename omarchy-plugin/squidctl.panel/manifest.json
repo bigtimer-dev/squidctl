@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "squidctl.panel",
+  "name": "SquidCtl",
+  "version": "1.0.0",
+  "author": "bigtimer-dev",
+  "license": "MIT",
+  "description": "Local LLM server power toggle, live GPU/VRAM & speed telemetry, and quick model/preset controls for squid-qwen4 and squid5090.",
+  "homepage": "https://github.com/bigtimer-dev/squidctl",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "SquidCtl",
+    "description": "Start/stop your local LLM server, view live GPU/VRAM & tok/s stats, and switch models, presets, and add-ons from the bar.",
+    "category": "Status",
+    "allowMultiple": false,
+    "defaultSection": "center"
+  }
+}
