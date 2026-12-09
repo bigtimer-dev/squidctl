@@ -6,6 +6,4 @@ mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 
 qmake6 "$ROOT/squidctl.pro"
-make -j"$(nproc)"
-
-echo "Built $ROOT/build/squidctl"
+exec make -j"$(nproc)"

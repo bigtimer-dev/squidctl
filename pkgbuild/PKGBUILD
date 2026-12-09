@@ -1,10 +1,12 @@
 pkgname=squidctl
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Control panel for squid5090 presets, models, and engine variables'
+pkgdesc='Control panel for squid-qwen4 and squid5090 presets, models, and engine variables'
 arch=('x86_64' 'aarch64')
 license=('MIT')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'procps-ng')
+optdepends=('openssh: remote server management via --remote'
+            'python: Omarchy bar panel helper (squidctl.panel)')
 makedepends=('gcc' 'make' 'qt6-base' 'qt6-declarative')
 source=()
 sha256sums=()
@@ -20,4 +22,6 @@ package() {
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/squidctl.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/squidctl.svg"
   install -Dm644 "$startdir/squidctl.desktop" "$pkgdir/usr/share/applications/squidctl.desktop"
+  install -d "$pkgdir/usr/share/squidctl/omarchy-plugin/squidctl.panel"
+  cp -r omarchy-plugin/squidctl.panel/. "$pkgdir/usr/share/squidctl/omarchy-plugin/squidctl.panel/"
 }

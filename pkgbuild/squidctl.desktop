@@ -2,8 +2,8 @@
 Type=Application
 Name=SquidCtl
 Name[da]=SquidCtl
-Comment=Configure squid5090 presets, checkpoints, and engine variables
-Comment[da]=Konfigurér squid5090-forudindstillinger, modeller og motorvariabler
+Comment=Configure squid-qwen4 and squid5090 presets, checkpoints, and engine variables
+Comment[da]=Konfigurér squid-qwen4 og squid5090-forudindstillinger, modeller og motorvariabler
 Exec=squidctl
 Icon=squidctl
 Terminal=false

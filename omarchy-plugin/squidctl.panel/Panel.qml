@@ -184,10 +184,11 @@ Panel {
     rowIndex = Math.max(0, Math.min(rows.length - 1, rowIndex + dy))
   }
 
-  function activate(id) {
+  function activate(id, byPointer) {
+    if (byPointer === undefined) byPointer = true
     if (id === "power") svc.togglePower()
     else if (id === "restart") svc.restartServer()
-    else if (optionsFor(id).length > 0) openPage(id, true)
+    else if (optionsFor(id).length > 0) openPage(id, byPointer)
     else if (id.indexOf("toggle:") === 0) {
       var k = id.slice(7)
       var cur = (k === "piLora" ? svc.piLora : k === "loop4hc" ? svc.loop4hc : k === "uncensor" ? svc.uncensor : svc.vision)
@@ -203,7 +204,7 @@ Panel {
       else if (rowIndex < pageOptions.length) choose(String(pageOptions[rowIndex].value), false)
       return
     }
-    activate(currentRow)
+    activate(currentRow, false)
   }
 
   implicitWidth: button.implicitWidth
@@ -420,7 +421,7 @@ Panel {
                   label: svc.running ? "LAST SPEED" : "CONTEXT"
                   value: svc.running
                          ? (svc.lastTps !== "" ? svc.lastTps : "Idle · ready")
-                         : (svc.ctxK + "K · " + (svc.ssdCache !== "" ? "SSD cache" : "RAM cache"))
+                         : (svc.ctxK + "K · " + (svc.isQwen4 && svc.ssdCache !== "" ? "SSD cache" : "RAM cache"))
                 }
                 StatCell {
                   label: svc.running ? "DECODE CACHE" : "PRESET"
@@ -430,7 +431,7 @@ Panel {
                 }
                 StatCell {
                   label: "API PORT"
-                  value: ":" + svc.port + (svc.running ? " (online)" : " (offline)")
+                  value: ":" + svc.port + (svc.running ? " (online)" : (svc.starting ? " (starting)" : " (offline)"))
                 }
               }
             }

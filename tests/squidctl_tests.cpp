@@ -577,6 +577,81 @@ private slots:
         QVERIFY(backend.serverLogHtml().contains("#8cc4ff")); // [engine] highlighted blue
     }
 
+    void qwen4DoesNotLeakPrefixStoreAndEscapesBraces()
+    {
+        SquidConfig cfg;
+        cfg.model = "qwen4";
+        cfg.prefixStore = false;
+        cfg.qwen4PrefixDir = "/tmp/cache{a}b space";
+        const QString serialized = Backend::serializeEnv(cfg);
+        QVERIFY(!serialized.contains("SQUID_PREFIX_STORE"));
+        QVERIFY(serialized.contains("\\}"));
+
+        const SquidConfig parsed = Backend::parseEnv(serialized);
+        QCOMPARE(parsed.qwen4PrefixDir, QString("/tmp/cache{a}b space"));
+
+        // Non-Qwen4 still emits SQUID_PREFIX_STORE.
+        cfg.model = "inkblot";
+        const QString s5 = Backend::serializeEnv(cfg);
+        QVERIFY(s5.contains("export SQUID_PREFIX_STORE=\"${SQUID_PREFIX_STORE:-0}\""));
+    }
+
+    void qwen4AdvancedKnobsRoundTripAndVramLayers()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("qwen4-35b-a3b-squid");
+        write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        root.mkpath("qwen4-35b-a3b-dflash2");
+        write(dir.filePath("qwen4-35b-a3b-dflash2/model.safetensors"), "df2");
+
+        Backend backend(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
+        backend.setModel("qwen4");
+        backend.setQwen4PrefixDir("/tmp/ssd cache");
+        QVERIFY(backend.commandPreview().contains("QWEN4_PREFIX_DIR='/tmp/ssd cache'"));
+
+        // Vision uses 0 MiB permanent VRAM so toggling it must not alter estimated VRAM fit.
+        const QString fitVisOn = backend.vramFitDetail();
+        backend.setVision(false);
+        QCOMPARE(backend.vramFitDetail(), fitVisOn);
+        backend.setVision(true);
+
+        // Pinning VRAM layers above 12 works up to 40 and increases fixed VRAM estimate.
+        backend.setQwen4VramLayers(20);
+        QCOMPARE(backend.qwen4VramLayers(), 20);
+        QCOMPARE(backend.vramFitLevel(), QString("oom"));
+        backend.setQwen4VramLayers(0);
+
+        backend.setQwen4Loop4hc(true);
+        backend.setQwen4Loop4hcPasses(2);
+        backend.setQwen4Loop4hcSplit(false);
+        backend.setQwen4Loop4hcCd(0.15);
+        backend.setQwen4Loop4hcMtpAdapter(false);
+        backend.setQwen4PrefillFp8(false);
+        backend.setQwen4MoeSpecBudget(12);
+        backend.setQwen4PresencePenalty(1.25);
+        backend.setQwen4MaxThinkTokens(4096);
+        QCOMPARE(backend.activePreset(), QString("custom"));
+        QVERIFY(backend.save());
+
+        Backend reloaded(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
+        QVERIFY(reloaded.qwen4Loop4hc());
+        QCOMPARE(reloaded.qwen4Loop4hcPasses(), 2);
+        QCOMPARE(reloaded.qwen4Loop4hcSplit(), false);
+        QVERIFY(qAbs(reloaded.qwen4Loop4hcCd() - 0.15) < 0.001);
+        QCOMPARE(reloaded.qwen4Loop4hcMtpAdapter(), false);
+        QCOMPARE(reloaded.qwen4PrefillFp8(), false);
+        QCOMPARE(reloaded.qwen4MoeSpecBudget(), 12);
+        QVERIFY(qAbs(reloaded.qwen4PresencePenalty() - 1.25) < 0.001);
+        QCOMPARE(reloaded.qwen4MaxThinkTokens(), 4096);
+
+        reloaded.resetDefaults();
+        QCOMPARE(reloaded.qwen4Loop4hc(), false);
+        QCOMPARE(reloaded.qwen4PrefillFp8(), true);
+        QCOMPARE(reloaded.qwen4MoeSpecBudget(), 0);
+        QCOMPARE(reloaded.qwen4MaxThinkTokens(), 0);
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents)
     {

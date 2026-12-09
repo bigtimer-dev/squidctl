@@ -26,6 +26,15 @@ ApplicationWindow {
     property string advFilter: ""
     property bool logAutoScroll: true
 
+    onActiveTabChanged: {
+        if (activeTab === 2 && logAutoScroll) {
+            Qt.callLater(function() {
+                if (logFlick.contentHeight > logFlick.height)
+                    logFlick.contentY = logFlick.contentHeight - logFlick.height
+            })
+        }
+    }
+
     function advMatches(keywords) {
         var q = advFilter.trim().toLowerCase()
         if (q.length === 0) return true
@@ -124,7 +133,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+R"
         context: Qt.ApplicationShortcut
-        onActivated: backend.applyAndRestart()
+        onActivated: if (!win.helpVisible && !win.confirmQuitOpen && !win.savePresetOpen) backend.applyAndRestart()
     }
     Shortcut {
         sequence: "Space"
@@ -135,7 +144,7 @@ ApplicationWindow {
         sequence: "S"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (win.isTyping()) return
+            if (win.isTyping() || win.helpVisible || win.confirmQuitOpen || win.savePresetOpen) return
             if (win.serverActive)
                 backend.stopServer()
             else
@@ -146,7 +155,7 @@ ApplicationWindow {
         sequence: "L"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (win.isTyping()) return
+            if (win.isTyping() || win.helpVisible || win.confirmQuitOpen || win.savePresetOpen) return
             if (win.activeTab === 2) {
                 win.activeTab = win.lastSettingsTab
             } else {
@@ -156,11 +165,11 @@ ApplicationWindow {
             }
         }
     }
-    Shortcut { sequence: "1"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 0) backend.applyPreset(backend.presets[0].id) }
-    Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 1) backend.applyPreset(backend.presets[1].id) }
-    Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 2) backend.applyPreset(backend.presets[2].id) }
-    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 3) backend.applyPreset(backend.presets[3].id) }
-    Shortcut { sequence: "5"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && backend.presets.length > 4) backend.applyPreset(backend.presets[4].id) }
+    Shortcut { sequence: "1"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && !win.helpVisible && !win.confirmQuitOpen && !win.savePresetOpen && backend.presets.length > 0) backend.applyPreset(backend.presets[0].id) }
+    Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && !win.helpVisible && !win.confirmQuitOpen && !win.savePresetOpen && backend.presets.length > 1) backend.applyPreset(backend.presets[1].id) }
+    Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && !win.helpVisible && !win.confirmQuitOpen && !win.savePresetOpen && backend.presets.length > 2) backend.applyPreset(backend.presets[2].id) }
+    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && !win.helpVisible && !win.confirmQuitOpen && !win.savePresetOpen && backend.presets.length > 3) backend.applyPreset(backend.presets[3].id) }
+    Shortcut { sequence: "5"; context: Qt.ApplicationShortcut; onActivated: if (!win.isTyping() && !win.helpVisible && !win.confirmQuitOpen && !win.savePresetOpen && backend.presets.length > 4) backend.applyPreset(backend.presets[4].id) }
 
     // ── Reusable UI Components ───────────────────────────────────────────────────
 
@@ -371,6 +380,15 @@ ApplicationWindow {
     component CompactSpinBox: SpinBox {
         id: spin
         editable: true
+        property bool allowDecimal: false
+        property var decimalValidator: RegularExpressionValidator {
+            regularExpression: /^-?[0-9]*\.?[0-9]*$/
+        }
+        property var intValidator: IntValidator {
+            bottom: spin.from
+            top: spin.to
+        }
+        validator: allowDecimal ? decimalValidator : intValidator
         implicitWidth: 124
         implicitHeight: 30
         font.pixelSize: 12
@@ -1424,7 +1442,7 @@ ApplicationWindow {
                                             onClicked: backend.qwen4MaxThinkTokens = -1
                                         }
                                         CompactSpinBox {
-                                            from: -1; to: 32768; stepSize: 512
+                                            from: -1; to: 65536; stepSize: 512
                                             enabled: thinkCapBlock.thinkingEnabled
                                             value: backend.qwen4MaxThinkTokens
                                             implicitWidth: 120
@@ -1923,40 +1941,6 @@ ApplicationWindow {
                                         onToggled: backend.vision = checked
                                     }
                                 }
-
-                                Divider {}
-
-                                // SSD Prefix Cache (quick access right in Quick Settings)
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-                                    SettingHeader {
-                                        title: qsTr("SSD Prefix Cache")
-                                        description: backend.qwen4PrefixDir.length > 0
-                                                     ? backend.qwen4PrefixDir
-                                                     : qsTr("Save warm prompt caches on SSD so multi-turn sessions stay instant after restarts.")
-                                        statusText: backend.qwen4PrefixDir.length > 0 ? qsTr("Active (SSD)") : qsTr("RAM-only")
-                                        statusKind: backend.qwen4PrefixDir.length > 0 ? "ok" : "muted"
-                                    }
-                                    OptionChip {
-                                        label: backend.qwen4PrefixDir.length > 0 ? qsTr("Change…") : qsTr("Choose Folder…")
-                                        enabled: backend.remoteHost.length === 0
-                                        active: backend.qwen4PrefixDir.length === 0
-                                        tip: backend.remoteHost.length > 0
-                                             ? qsTr("Type the remote cache path in Advanced when connected via SSH")
-                                             : qsTr("Pick a folder on your SSD for persistent prefix caches")
-                                        onClicked: {
-                                            prefixDirDialog.currentFolder = backend.folderUrlForPath(backend.qwen4PrefixDir)
-                                            prefixDirDialog.open()
-                                        }
-                                    }
-                                    OptionChip {
-                                        visible: backend.qwen4PrefixDir.length > 0
-                                        label: qsTr("Off")
-                                        tip: qsTr("Clear SSD folder and use RAM-only prefix cache")
-                                        onClicked: backend.qwen4PrefixDir = ""
-                                    }
-                                }
                             }
                         }
                     }
@@ -2122,7 +2106,7 @@ ApplicationWindow {
                                     SettingHeader {
                                         title: qsTr("VRAM Expert Placement")
                                         envVar: "QWEN4_VRAM_LAYERS"
-                                        description: qsTr("0 = automatic dynamic Top-K cache (recommended) · 1–12 = pin whole layers")
+                                        description: qsTr("0 = automatic dynamic Top-K cache (recommended) · 1–40 = pin whole layers")
                                     }
                                     Flow {
                                         Layout.fillWidth: true
@@ -2130,7 +2114,7 @@ ApplicationWindow {
                                         OptionChip { label: qsTr("Auto Top-K (0)"); active: backend.qwen4VramLayers === 0; onClicked: backend.qwen4VramLayers = 0 }
                                         OptionChip { label: "10L"; active: backend.qwen4VramLayers === 10; onClicked: backend.qwen4VramLayers = 10 }
                                         CompactSpinBox {
-                                            from: 0; to: 12
+                                            from: 0; to: 40
                                             value: backend.qwen4VramLayers
                                             implicitWidth: 112
                                             onValueModified: backend.qwen4VramLayers = value
@@ -2141,21 +2125,21 @@ ApplicationWindow {
 
                             SectionCard {
                                 id: q4DraftCard
-                                visible: backend.isQwen4 && win.advMatches("drafting caching routing dflash2 precision mode qwen4_dflash2_mode mtp depth steps vocab qwen4_mtp qwen4_mtp_vocab lookup ngram qwen4_lookup prefix ram cache qwen4_prefix_ram_mb ssd disk folder dir qwen4_prefix_dir prior decode cache")
+                                visible: backend.isQwen4 && win.advMatches("drafting caching routing dflash2 precision mode vocab qwen4_dflash2_mode qwen4_dflash2_vocab mtp depth steps qwen4_mtp qwen4_mtp_vocab lookup ngram qwen4_lookup prefix ram cache qwen4_prefix_ram_mb ssd disk folder dir qwen4_prefix_dir prior decode cache")
                                 title: qsTr("Drafting, Caching & Routing")
                                 subtitle: qsTr("Only settings for the active drafter are editable")
 
-                                // DFlash 2 Precision (only active when effectiveQwen4Drafter == dflash2)
+                                // DFlash 2 Precision & Vocab (only active when effectiveQwen4Drafter == dflash2)
                                 ColumnLayout {
                                     id: dfAdvBlock
                                     readonly property bool dfActive: backend.effectiveQwen4Drafter === "dflash2"
                                     Layout.fillWidth: true
                                     spacing: 6
                                     SettingHeader {
-                                        title: qsTr("DFlash 2 Draft Precision")
-                                        envVar: "QWEN4_DFLASH2_MODE"
+                                        title: qsTr("DFlash 2 Draft Precision & Vocab")
+                                        envVar: "QWEN4_DFLASH2_MODE / QWEN4_DFLASH2_VOCAB"
                                         description: dfAdvBlock.dfActive
-                                                     ? qsTr("Precision of the DFlash 2 block-8 drafter.")
+                                                     ? qsTr("Precision and pruned vocabulary size of the DFlash 2 block-8 drafter.")
                                                      : qsTr("Switch Speed Accelerator to DFlash 2 in Quick Settings to change this.")
                                         statusText: dfAdvBlock.dfActive ? "" : qsTr("Inactive — DFlash 2 is not active")
                                         statusKind: "muted"
@@ -2167,6 +2151,15 @@ ApplicationWindow {
                                         OptionChip { label: "NVFP4 (159M)"; enabled: dfAdvBlock.dfActive; active: backend.qwen4Dflash2Mode === "nvfp4"; onClicked: backend.qwen4Dflash2Mode = "nvfp4" }
                                         OptionChip { label: "FP8 (271M)"; enabled: dfAdvBlock.dfActive; active: backend.qwen4Dflash2Mode === "fp8"; onClicked: backend.qwen4Dflash2Mode = "fp8" }
                                         OptionChip { label: "Exact BF16 (526M)"; enabled: dfAdvBlock.dfActive; active: backend.qwen4Dflash2Mode === "exact"; onClicked: backend.qwen4Dflash2Mode = "exact" }
+                                        CompactSpinBox {
+                                            from: 0; to: 248320; stepSize: 16384
+                                            enabled: dfAdvBlock.dfActive
+                                            value: backend.qwen4Dflash2Vocab
+                                            implicitWidth: 132
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: qsTr("DFlash 2 draft vocabulary size (QWEN4_DFLASH2_VOCAB)")
+                                            onValueModified: backend.qwen4Dflash2Vocab = value
+                                        }
                                     }
                                 }
 
@@ -2268,6 +2261,7 @@ ApplicationWindow {
                                             text: backend.qwen4PrefixDir
                                             font.pixelSize: 12
                                             font.family: "monospace"
+                                            onTextEdited: backend.qwen4PrefixDir = text
                                             onEditingFinished: backend.qwen4PrefixDir = text
                                         }
                                         OptionChip {
@@ -2336,10 +2330,11 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Text { text: qsTr("Temperature"); color: "#e0e0ec"; font.pixelSize: 12; Layout.fillWidth: true }
                                         CompactSpinBox {
+                                            allowDecimal: true
                                             from: 0; to: 200; stepSize: 5
                                             value: Math.round(backend.qwen4Temp * 100)
                                             textFromValue: function(v) { return (v / 100.0).toFixed(2) }
-                                            valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                            valueFromText: function(t) { var v = parseFloat(t); return isNaN(v) ? value : Math.round(v * 100) }
                                             onValueModified: backend.qwen4Temp = value / 100.0
                                         }
                                     }
@@ -2348,10 +2343,11 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Text { text: qsTr("Top-P"); color: "#e0e0ec"; font.pixelSize: 12; Layout.fillWidth: true }
                                         CompactSpinBox {
+                                            allowDecimal: true
                                             from: 5; to: 100; stepSize: 5
                                             value: Math.round(backend.qwen4TopP * 100)
                                             textFromValue: function(v) { return (v / 100.0).toFixed(2) }
-                                            valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                            valueFromText: function(t) { var v = parseFloat(t); return isNaN(v) ? value : Math.round(v * 100) }
                                             onValueModified: backend.qwen4TopP = value / 100.0
                                         }
                                     }
@@ -2360,10 +2356,11 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Text { text: qsTr("Min-P"); color: "#e0e0ec"; font.pixelSize: 12; Layout.fillWidth: true }
                                         CompactSpinBox {
+                                            allowDecimal: true
                                             from: 0; to: 100; stepSize: 1
                                             value: Math.round(backend.qwen4MinP * 100)
                                             textFromValue: function(v) { return (v / 100.0).toFixed(2) }
-                                            valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                            valueFromText: function(t) { var v = parseFloat(t); return isNaN(v) ? value : Math.round(v * 100) }
                                             onValueModified: backend.qwen4MinP = value / 100.0
                                         }
                                     }
@@ -2382,10 +2379,11 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Text { text: qsTr("Presence Penalty"); color: "#e0e0ec"; font.pixelSize: 12; Layout.fillWidth: true }
                                         CompactSpinBox {
+                                            allowDecimal: true
                                             from: 0; to: 300; stepSize: 10
                                             value: Math.round(backend.qwen4PresencePenalty * 100)
                                             textFromValue: function(v) { return (v / 100.0).toFixed(2) }
-                                            valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                            valueFromText: function(t) { var v = parseFloat(t); return isNaN(v) ? value : Math.round(v * 100) }
                                             onValueModified: backend.qwen4PresencePenalty = value / 100.0
                                         }
                                     }
@@ -2544,11 +2542,12 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Text { text: qsTr("Decay Alpha"); color: "#e0e0ec"; font.pixelSize: 12; Layout.fillWidth: true }
                                         CompactSpinBox {
+                                            allowDecimal: true
                                             from: 0; to: 100; stepSize: 5
                                             enabled: backend.basin
                                             value: Math.round(backend.basinAlpha * 100)
                                             textFromValue: function(v) { return (v / 100.0).toFixed(2) }
-                                            valueFromText: function(t) { return Math.round(parseFloat(t) * 100) }
+                                            valueFromText: function(t) { var v = parseFloat(t); return isNaN(v) ? value : Math.round(v * 100) }
                                             onValueModified: backend.basinAlpha = value / 100.0
                                         }
                                     }
@@ -2942,7 +2941,7 @@ ApplicationWindow {
                         Text { text: qsTr("Save and start/restart active model engine"); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "Ctrl+S"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
-                        Text { text: qsTr("Save config to ~/.config/squidctl/env"); color: "#e4e4ec"; font.pixelSize: 12 }
+                        Text { text: qsTr("Save config to %1").arg(backend.configPath); color: "#e4e4ec"; font.pixelSize: 12 }
 
                         Text { text: "S"; color: theme.accent; font.family: "monospace"; font.pixelSize: 12; font.weight: Font.Bold }
                         Text { text: qsTr("Start or stop active model engine"); color: "#e4e4ec"; font.pixelSize: 12 }
@@ -3075,7 +3074,7 @@ ApplicationWindow {
                         font.weight: Font.Bold
                     }
                     Text {
-                        text: qsTr("Your settings have not been saved to ~/.config/squidctl/env yet.")
+                        text: qsTr("Your settings have not been saved to %1 yet.").arg(backend.configPath)
                         color: win.mutedText
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap

@@ -1,4 +1,4 @@
-QT += core gui quick quickcontrols2 network testlib dbus
+QT += core gui quick quickcontrols2 network testlib
 CONFIG += c++17 testcase
 TARGET = squidctl_tests
 TEMPLATE = app

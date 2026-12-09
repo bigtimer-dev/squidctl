@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QProcess>
+#include <QPointer>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -428,6 +430,8 @@ private:
                        QByteArray *stderrOut = nullptr, const QByteArray &stdinData = {},
                        int timeoutMs = 8000) const;
 
+    int activePort() const;
+
     QString m_remoteHost;
     QString m_configPath;
     QString m_userPresetsPath;
@@ -479,5 +483,7 @@ private:
     QProcess m_pgrepProc;
     QProcess m_actionProc;
     QProcess m_testProc;
+    QElapsedTimer m_testTimer;
+    QPointer<QNetworkReply> m_healthReply;
     QNetworkAccessManager m_net;
 };

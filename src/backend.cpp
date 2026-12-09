@@ -21,24 +21,39 @@
 namespace {
 
 QString shellQuoteValue(const QString &v) {
-    // Values are written inside double-quoted bash default expressions after sanitizing.
+    // Values are written inside double-quoted bash ${VAR:=...} / ${VAR:-...} expressions.
     QString out = v;
     out.replace('\\', "\\\\");
     out.replace('"', "\\\"");
     out.replace('$', "\\$");
     out.replace('`', "\\`");
+    out.replace('}', "\\}");
     out.remove('\n');
     out.remove('\r');
     return out;
 }
 
 QString unescapeShellValue(QString v) {
+    v.replace("\\}", "}");
     v.replace("\\`", "`");
     v.replace("\\$", "$");
     v.replace("\\\"", "\"");
     v.replace("\\\\", "\\");
     return v;
 }
+
+QString formatEnvArg(const QString &val) {
+    for (const QChar c : val) {
+        if (!c.isLetterOrNumber() && c != '_' && c != '-' && c != '.' && c != '/' && c != ':') {
+            QString out = val;
+            out.replace('\'', "'\\''");
+            return '\'' + out + '\'';
+        }
+    }
+    return val;
+}
+
+const QString kServerProcRegex = QStringLiteral("(^|/)(squid5090|squid-qwen4) serve ");
 
 bool almostEqual(double a, double b) {
     return std::abs(a - b) < 1e-4;
@@ -222,8 +237,12 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
                 m_processAlive = false;
                 m_httpHealthy = false;
                 m_serverState = "stopped";
+                m_hasLaunchedSnapshot = false;
                 finishAction(true, tr("Server stopped"));
             } else {
+                m_launchedCfg = m_cfg;
+                m_hasLaunchedSnapshot = true;
+                emit configChanged();
                 finishAction(true, tr("Server is running on port %1").arg(m_cfg.port));
             }
         } else {
@@ -244,7 +263,10 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
     m_stopWaitTimer.setInterval(250);
     connect(&m_stopWaitTimer, &QTimer::timeout, this, [this] {
         ++m_stopWaitTicks;
-        const bool stillAlive = (QProcess::execute("pgrep", {"-x", "squid5090|squid-qwen4"}) == 0);
+        const bool stillAlive = (QProcess::execute("pgrep", {"-f", kServerProcRegex}) == 0);
+        if (stillAlive && m_stopWaitTicks == 32) {
+            QProcess::execute("pkill", {"-KILL", "-f", kServerProcRegex});
+        }
         if (!stillAlive || m_stopWaitTicks >= 40) {
             m_stopWaitTimer.stop();
             m_stopWaitTicks = 0;
@@ -255,6 +277,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
             }
             m_processAlive = false;
             m_httpHealthy = false;
+            m_hasLaunchedSnapshot = false;
             if (m_restartAfterStop) {
                 m_restartAfterStop = false;
                 launchEnsureProcess();
@@ -579,22 +602,28 @@ QString Backend::activePreset() const {
         if (m_cfg.qwen4VramLayers != 0 || !m_cfg.qwen4Ple
             || m_cfg.qwen4Mtp != 1 || m_cfg.qwen4MtpVocab != 98304
             || !m_cfg.qwen4Dflash2 || m_cfg.qwen4Dflash2Mode != "nvfp4" || m_cfg.qwen4Dflash2Vocab != 98304
-            || !m_cfg.qwen4Lookup)
+            || !m_cfg.qwen4Lookup
+            || m_cfg.qwen4Loop4hc || m_cfg.qwen4PiLora
+            || !m_cfg.qwen4PrefillFp8 || m_cfg.qwen4MoeSpecBudget != 0
+            || !almostEqual(m_cfg.qwen4Temp, 1.0) || !almostEqual(m_cfg.qwen4TopP, 0.95)
+            || !almostEqual(m_cfg.qwen4MinP, 0.0) || m_cfg.qwen4TopK != 20
+            || !almostEqual(m_cfg.qwen4PresencePenalty, 1.0))
             return "custom";
         if (m_cfg.ctx == 131072 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
-            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high")
+            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high" && m_cfg.qwen4MaxThinkTokens == 0)
             return "qwen4_daily";
         if (m_cfg.ctx == 131072 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
-            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "off")
+            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "off" && m_cfg.qwen4MaxThinkTokens == 0)
             return "qwen4_instant";
         if (m_cfg.ctx == 65536 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "fp8"
-            && m_cfg.qwen4Kv == "bf16" && m_cfg.qwen4Effort == "high")
+            && m_cfg.qwen4Kv == "bf16" && m_cfg.qwen4Effort == "high" && m_cfg.qwen4MaxThinkTokens == 0)
             return "qwen4_quality";
         if (m_cfg.ctx == 262144 && m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
-            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high")
+            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "high" && m_cfg.qwen4MaxThinkTokens == 0)
             return "qwen4_ultralong";
         if (m_cfg.ctx == 131072 && !m_cfg.qwen4Basin && m_cfg.qwen4Mode == "nvfp4"
-            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "low")
+            && m_cfg.qwen4Kv == "q4" && m_cfg.qwen4Effort == "low"
+            && m_cfg.qwen4MaxThinkTokens == 2048 && m_cfg.maxOut == 16384)
             return "qwen4_decompile";
         return "custom";
     }
@@ -777,6 +806,7 @@ QString Backend::restartReason() const {
                 diffs << tr("KV/Precision");
             if (m_cfg.qwen4Loop4hc != m_launchedCfg.qwen4Loop4hc || m_cfg.qwen4Loop4hcPasses != m_launchedCfg.qwen4Loop4hcPasses
                 || m_cfg.qwen4Loop4hcSplit != m_launchedCfg.qwen4Loop4hcSplit
+                || !almostEqual(m_cfg.qwen4Loop4hcCd, m_launchedCfg.qwen4Loop4hcCd)
                 || m_cfg.qwen4Loop4hcMtpAdapter != m_launchedCfg.qwen4Loop4hcMtpAdapter)
                 diffs << "Loop4-HC";
             if (m_cfg.qwen4PiLora != m_launchedCfg.qwen4PiLora) diffs << "Pi LoRA";
@@ -853,11 +883,12 @@ Backend::VramEstimate Backend::estimateVramFit() const {
             fixedMib += (m_cfg.qwen4Loop4hcPasses >= 3 ? 745.0 : 425.0);
         if (m_cfg.qwen4PiLora && m_hasPiLora)
             fixedMib += 1.0;
-        if (m_cfg.vision)
-            fixedMib += 120.0;
+        if (m_cfg.qwen4VramLayers > 0)
+            fixedMib += static_cast<double>(m_cfg.qwen4VramLayers) * 432.0;
 
+        // 1,769,728 bytes per NVFP4 expert (1.6877 MiB), capped at 4096 Bank-B slots.
         const double freeForCache = usableMib - fixedMib;
-        const int estExperts = qMax(0, static_cast<int>(std::round(freeForCache / 1.49)));
+        const int estExperts = qBound(0, static_cast<int>(std::round(freeForCache / 1.6877)), 4096);
         const QString detail = tr("Estimated fixed VRAM: ~%1 GiB of 8 GB · ~%2 cached experts")
             .arg(fixedMib / 1024.0, 0, 'f', 2)
             .arg(estExperts);
@@ -892,8 +923,16 @@ QString Backend::vramFitLevel() const { return estimateVramFit().level; }
 QString Backend::vramFitLabel() const { return estimateVramFit().label; }
 QString Backend::vramFitDetail() const { return estimateVramFit().detail; }
 
+int Backend::activePort() const {
+    if (m_hasLaunchedSnapshot && (m_serverState == "running" || m_serverState == "starting"))
+        return m_launchedCfg.port;
+    return m_cfg.port;
+}
+
 QString Backend::apiUrl() const {
-    return QString("http://127.0.0.1:%1/v1").arg(m_cfg.port);
+    if (!m_remoteHost.isEmpty())
+        return QString("http://%1:%2/v1").arg(m_remoteHost).arg(activePort());
+    return QString("http://127.0.0.1:%1/v1").arg(activePort());
 }
 
 int Backend::effectiveN2() const {
@@ -938,6 +977,13 @@ bool Backend::currentModelHasUncensor() const {
 }
 
 QStringList Backend::sshArgs(const QString &remoteCmd) const {
+    QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtimeDir.isEmpty()) {
+        runtimeDir = QDir::homePath() + "/.cache/squidctl";
+        QDir().mkpath(runtimeDir);
+        QFile::setPermissions(runtimeDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    const QString ctrlPath = QDir(runtimeDir).filePath("squidctl-ssh-%C");
     return {
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=4",
@@ -945,7 +991,8 @@ QStringList Backend::sshArgs(const QString &remoteCmd) const {
         "-o", "ServerAliveCountMax=2",
         "-o", "ControlMaster=auto",
         "-o", "ControlPersist=120",
-        "-o", "ControlPath=/tmp/squidctl-ssh-%C",
+        "-o", QString("ControlPath=%1").arg(ctrlPath),
+        "--",
         m_remoteHost,
         remoteCmd
     };
@@ -1336,7 +1383,8 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString("export SQUID_BASIN_COFETCH=\"${SQUID_BASIN_COFETCH:-%1}\"").arg(cfg.basinCofetch ? "1" : "0");
     lines << QString("export SQUID_DSPARK_RING=\"${SQUID_DSPARK_RING:-%1}\"").arg(cfg.dsparkRing);
     lines << QString("export SQUID_DRAFT_VOCAB=\"${SQUID_DRAFT_VOCAB:-%1}\"").arg(shellQuoteValue(cfg.draftVocab));
-    lines << QString("export SQUID_PREFIX_STORE=\"${SQUID_PREFIX_STORE:-%1}\"").arg(cfg.prefixStore ? "1" : "0");
+    if (!cfg.model.startsWith("qwen4"))
+        lines << QString("export SQUID_PREFIX_STORE=\"${SQUID_PREFIX_STORE:-%1}\"").arg(cfg.prefixStore ? "1" : "0");
     lines << QString("export SQUID_PREFIX_CACHE_RAM_MB=\"${SQUID_PREFIX_CACHE_RAM_MB:-%1}\"").arg(cfg.prefixCacheRamMb);
     lines << QString("export SQUID_PREFIX_CACHE_DISK_MB=\"${SQUID_PREFIX_CACHE_DISK_MB:-%1}\"").arg(cfg.prefixCacheDiskMb);
     lines << QString("export SQUID_VISION=\"${SQUID_VISION:-%1}\"").arg(cfg.vision ? "1" : "0");
@@ -1379,8 +1427,8 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
 SquidConfig Backend::parseEnv(const QString &text) {
     SquidConfig cfg;
     // Matches either : "${KEY:=VAL}" or export KEY="${KEY:-VAL}" or KEY=VAL.
-    static const QRegularExpression defaultRe(R"(^\s*:\s*\"\$\{([A-Z0-9_]+):=([^\}]*)\}\")");
-    static const QRegularExpression exportRe(R"(^\s*export\s+([A-Z0-9_]+)=\"\$\{\1:-([^\}]*)\}\")");
+    static const QRegularExpression defaultRe(R"(^\s*:\s*\"\$\{([A-Z0-9_]+):=((?:\\.|[^\}])*)\}\")");
+    static const QRegularExpression exportRe(R"(^\s*export\s+([A-Z0-9_]+)=\"\$\{\1:-((?:\\.|[^\}])*)\}\")");
     static const QRegularExpression plainRe(R"(^\s*(?:export\s+)?([A-Z0-9_]+)=\"?([^\n\"]*)\"?)");
 
     const auto lines = text.split('\n');
@@ -1473,10 +1521,10 @@ SquidConfig Backend::parseEnv(const QString &text) {
 
 QString Backend::commandPreview() const {
     QStringList env;
-    env << QString("MODEL=%1").arg(m_cfg.model);
+    env << QString("MODEL=%1").arg(formatEnvArg(m_cfg.model));
     if (isQwen4()) {
         if (!m_cfg.prior.isEmpty() && m_cfg.prior != "auto")
-            env << QString("PRIOR=%1").arg(m_cfg.prior);
+            env << QString("PRIOR=%1").arg(formatEnvArg(m_cfg.prior));
         env << QString("CTX=%1").arg(m_cfg.ctx);
         if (m_cfg.maxOut != 16384)
             env << QString("MAX_OUT=%1").arg(m_cfg.maxOut);
@@ -1504,7 +1552,7 @@ QString Backend::commandPreview() const {
         if (m_cfg.qwen4PrefixRamMb != 2048)
             env << QString("QWEN4_PREFIX_RAM_MB=%1").arg(m_cfg.qwen4PrefixRamMb);
         if (!m_cfg.qwen4PrefixDir.isEmpty())
-            env << QString("QWEN4_PREFIX_DIR=%1").arg(m_cfg.qwen4PrefixDir);
+            env << QString("QWEN4_PREFIX_DIR=%1").arg(formatEnvArg(m_cfg.qwen4PrefixDir));
         if (!almostEqual(m_cfg.qwen4Temp, 1.0))
             env << QString("QWEN4_TEMP=%1").arg(QString::number(m_cfg.qwen4Temp, 'f', 2));
         if (!almostEqual(m_cfg.qwen4TopP, 0.95))
@@ -1540,14 +1588,14 @@ QString Backend::commandPreview() const {
             env << QString("PORT=%1").arg(m_cfg.port);
         const QString cmd = env.join(' ') + " ~/Work/models/run-squid.sh";
         if (!m_remoteHost.isEmpty())
-            return QString("ssh %1 %2").arg(m_remoteHost, shSingleQuote(cmd));
+            return QString("ssh -- %1 %2").arg(shSingleQuote(m_remoteHost), shSingleQuote(cmd));
         return cmd;
     }
 
     if (!m_cfg.uncensor)
         env << "UNCENSOR=0";
     if (!m_cfg.prior.isEmpty() && m_cfg.prior != "auto")
-        env << QString("PRIOR=%1").arg(m_cfg.prior);
+        env << QString("PRIOR=%1").arg(formatEnvArg(m_cfg.prior));
     env << QString("CTX=%1").arg(m_cfg.ctx);
     if (m_cfg.maxOut != 65536)
         env << QString("MAX_OUT=%1").arg(m_cfg.maxOut);
@@ -1582,7 +1630,7 @@ QString Backend::commandPreview() const {
 
     const QString cmd = env.join(' ') + " ~/Work/models/run-squid.sh";
     if (!m_remoteHost.isEmpty())
-        return QString("ssh %1 %2").arg(m_remoteHost, shSingleQuote(cmd));
+        return QString("ssh -- %1 %2").arg(shSingleQuote(m_remoteHost), shSingleQuote(cmd));
     return cmd;
 }
 
@@ -1590,6 +1638,7 @@ void Backend::applyPreset(const QString &presetId) {
     // Switching a recommendation preset keeps the chosen model, uncensor, prior, and port intact.
     if (presetId == "qwen4_daily") {
         m_cfg.ctx = 131072;
+        m_cfg.maxOut = 16384;
         m_cfg.qwen4Mode = "nvfp4";
         m_cfg.qwen4Kv = "q4";
         m_cfg.qwen4Effort = "high";
@@ -1602,10 +1651,15 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Dflash2Mode = "nvfp4";
         m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
+        m_cfg.qwen4Loop4hc = false;
+        m_cfg.qwen4PiLora = false;
+        m_cfg.qwen4PrefillFp8 = true;
+        m_cfg.qwen4MoeSpecBudget = 0;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_instant") {
         m_cfg.ctx = 131072;
+        m_cfg.maxOut = 16384;
         m_cfg.qwen4Mode = "nvfp4";
         m_cfg.qwen4Kv = "q4";
         m_cfg.qwen4Effort = "off";
@@ -1618,10 +1672,15 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Dflash2Mode = "nvfp4";
         m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
+        m_cfg.qwen4Loop4hc = false;
+        m_cfg.qwen4PiLora = false;
+        m_cfg.qwen4PrefillFp8 = true;
+        m_cfg.qwen4MoeSpecBudget = 0;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_quality") {
         m_cfg.ctx = 65536;
+        m_cfg.maxOut = 16384;
         m_cfg.qwen4Mode = "fp8";
         m_cfg.qwen4Kv = "bf16";
         m_cfg.qwen4Effort = "high";
@@ -1634,10 +1693,15 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Dflash2Mode = "nvfp4";
         m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
+        m_cfg.qwen4Loop4hc = false;
+        m_cfg.qwen4PiLora = false;
+        m_cfg.qwen4PrefillFp8 = true;
+        m_cfg.qwen4MoeSpecBudget = 0;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_ultralong") {
         m_cfg.ctx = 262144;
+        m_cfg.maxOut = 16384;
         m_cfg.qwen4Mode = "nvfp4";
         m_cfg.qwen4Kv = "q4";
         m_cfg.qwen4Effort = "high";
@@ -1650,6 +1714,10 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Dflash2Mode = "nvfp4";
         m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
+        m_cfg.qwen4Loop4hc = false;
+        m_cfg.qwen4PiLora = false;
+        m_cfg.qwen4PrefillFp8 = true;
+        m_cfg.qwen4MoeSpecBudget = 0;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 0;
     } else if (presetId == "qwen4_decompile") {
@@ -1667,6 +1735,10 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.qwen4Dflash2Mode = "nvfp4";
         m_cfg.qwen4Dflash2Vocab = 98304;
         m_cfg.qwen4Lookup = true;
+        m_cfg.qwen4Loop4hc = false;
+        m_cfg.qwen4PiLora = false;
+        m_cfg.qwen4PrefillFp8 = true;
+        m_cfg.qwen4MoeSpecBudget = 0;
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
         m_cfg.qwen4PresencePenalty = 1.00; m_cfg.qwen4MaxThinkTokens = 2048;
     } else if (presetId == "daily") {
@@ -1899,15 +1971,18 @@ void Backend::stopServer() {
 
     if (!m_remoteHost.isEmpty()) {
         m_actionKind = ActionKind::Stop;
-        const QString cmd =
-            "pkill -x 'squid5090|squid-qwen4' || true; "
-            "for i in $(seq 1 40); do pgrep -x 'squid5090|squid-qwen4' >/dev/null 2>&1 || exit 0; sleep 0.25; done; "
-            "echo 'Engine did not exit within 10 seconds' >&2; exit 1";
+        const QString cmd = QString(
+            "pkill -f %1 || true; "
+            "for i in $(seq 1 32); do pgrep -f %1 >/dev/null 2>&1 || exit 0; sleep 0.25; done; "
+            "pkill -KILL -f %1 || true; "
+            "for i in $(seq 1 8); do pgrep -f %1 >/dev/null 2>&1 || exit 0; sleep 0.25; done; "
+            "echo 'Engine did not exit within 10 seconds' >&2; exit 1"
+        ).arg(shSingleQuote(kServerProcRegex));
         m_actionProc.start("ssh", sshArgs(cmd));
         return;
     }
 
-    QProcess::execute("pkill", {"-x", "squid5090|squid-qwen4"});
+    QProcess::execute("pkill", {"-f", kServerProcRegex});
     m_stopWaitTicks = 0;
     m_stopWaitTimer.start();
 }
@@ -1923,9 +1998,6 @@ void Backend::applyAndRestart() {
     }
 
     const QString engName = isQwen4() ? "squid-qwen4" : "squid5090";
-    m_launchedCfg = m_cfg;
-    m_hasLaunchedSnapshot = true;
-    emit configChanged();
     m_actionRunning = true;
     if (!m_remoteHost.isEmpty()) {
         m_actionKind = ActionKind::Restart;
@@ -1933,26 +2005,30 @@ void Backend::applyAndRestart() {
         emit serverChanged();
         setStatus(tr("Restarting %1 on %2 (~20 s load)...").arg(engName, m_remoteHost));
         const QString cmd = QString(
-            "if pgrep -x 'squid5090|squid-qwen4' >/dev/null 2>&1; then "
-            "  pkill -x 'squid5090|squid-qwen4' || true; "
-            "  for i in $(seq 1 40); do pgrep -x 'squid5090|squid-qwen4' >/dev/null 2>&1 || break; sleep 0.25; done; "
-            "  if pgrep -x 'squid5090|squid-qwen4' >/dev/null 2>&1; then "
+            "if pgrep -f %3 >/dev/null 2>&1; then "
+            "  pkill -f %3 || true; "
+            "  for i in $(seq 1 32); do pgrep -f %3 >/dev/null 2>&1 || break; sleep 0.25; done; "
+            "  if pgrep -f %3 >/dev/null 2>&1; then "
+            "    pkill -KILL -f %3 || true; "
+            "    for i in $(seq 1 8); do pgrep -f %3 >/dev/null 2>&1 || break; sleep 0.25; done; "
+            "  fi; "
+            "  if pgrep -f %3 >/dev/null 2>&1; then "
             "    echo 'Engine did not exit within 10 seconds' >&2; exit 1; "
             "  fi; "
             "fi; "
             "SQUID_TOOL=lan SQUID_PORT=%1 %2 __ensure"
-        ).arg(m_cfg.port).arg(shSingleQuote(m_ensureScript));
+        ).arg(m_cfg.port).arg(shSingleQuote(m_ensureScript), shSingleQuote(kServerProcRegex));
         m_actionProc.start("ssh", sshArgs(cmd));
         return;
     }
 
-    const bool runningNow = (QProcess::execute("pgrep", {"-x", "squid5090|squid-qwen4"}) == 0);
+    const bool runningNow = (QProcess::execute("pgrep", {"-f", kServerProcRegex}) == 0);
     if (runningNow) {
         m_restartAfterStop = true;
         m_serverState = "stopping";
         emit serverChanged();
         setStatus(tr("Restarting %1 with new settings...").arg(engName));
-        QProcess::execute("pkill", {"-x", "squid5090|squid-qwen4"});
+        QProcess::execute("pkill", {"-f", kServerProcRegex});
         m_stopWaitTicks = 0;
         m_stopWaitTimer.start();
     } else {
@@ -1962,9 +2038,6 @@ void Backend::applyAndRestart() {
 }
 
 void Backend::launchEnsureProcess() {
-    m_launchedCfg = m_cfg;
-    m_hasLaunchedSnapshot = true;
-    emit configChanged();
     m_serverState = "starting";
     emit serverChanged();
     const QString engName = isQwen4() ? "squid-qwen4" : "squid5090";
@@ -1996,32 +2069,37 @@ void Backend::finishAction(bool ok, const QString &message) {
 }
 
 void Backend::refreshStatus() {
+    const int probePort = activePort();
     if (!m_remoteHost.isEmpty()) {
         if (m_pgrepProc.state() == QProcess::NotRunning) {
             const QString cmd = QString(
-                "alive=0; pgrep -x 'squid5090|squid-qwen4' >/dev/null 2>&1 && alive=1; "
+                "alive=0; pgrep -f %3 >/dev/null 2>&1 && alive=1; "
                 "healthy=0; [ \"$alive\" = 1 ] && curl -sf -m 1 http://127.0.0.1:%1/v1/models >/dev/null 2>&1 && healthy=1; "
                 "printf 'ALIVE=%s\\nHEALTHY=%s\\n---SQUIDCTL-HEAD---\\n' \"$alive\" \"$healthy\"; "
                 "[ -f %2 ] && head -c 8192 %2 || true; "
                 "printf '\\n---SQUIDCTL-TAIL---\\n'; "
                 "[ -f %2 ] && tail -c 16384 %2 || true"
-            ).arg(m_cfg.port).arg(shSingleQuote(m_logPath));
+            ).arg(probePort).arg(shSingleQuote(m_logPath), shSingleQuote(kServerProcRegex));
             m_pgrepProc.start("ssh", sshArgs(cmd));
         }
         return;
     }
     if (m_pgrepProc.state() == QProcess::NotRunning)
-        m_pgrepProc.start("pgrep", {"-x", "squid5090|squid-qwen4"});
+        m_pgrepProc.start("pgrep", {"-f", kServerProcRegex});
     updateLogTail();
 }
 
 void Backend::probeHealth() {
-    QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/v1/models").arg(m_cfg.port)));
+    if (m_healthReply)
+        return;
+    QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/v1/models").arg(activePort())));
     req.setTransferTimeout(800);
     auto *reply = m_net.get(req);
+    m_healthReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         const bool ok = (reply->error() == QNetworkReply::NoError);
         reply->deleteLater();
+        m_healthReply = nullptr;
         m_httpHealthy = ok;
         QString next = m_serverState;
         if (m_actionRunning && m_serverState == "stopping")
@@ -2098,11 +2176,18 @@ void Backend::updateLogTail() {
     if (file.size() <= headBytes) {
         text = headText;
     } else {
-        if (file.size() > maxTailBytes)
+        const bool seekedTail = (file.size() > maxTailBytes);
+        if (seekedTail)
             file.seek(file.size() - maxTailBytes);
         else
             file.seek(0);
-        text = QString::fromUtf8(file.readAll());
+        QByteArray raw = file.readAll();
+        if (seekedTail) {
+            const int nl = raw.indexOf('\n');
+            if (nl >= 0 && nl + 1 < raw.size())
+                raw = raw.mid(nl + 1);
+        }
+        text = QString::fromUtf8(raw);
     }
 
     applyLogAndTelemetry(headText, text);
@@ -2276,15 +2361,13 @@ void Backend::testConnection() {
     }).toJson(QJsonDocument::Compact);
 
     if (!m_remoteHost.isEmpty()) {
-        auto *timer = new QElapsedTimer();
-        timer->start();
+        m_testTimer.restart();
         const QString cmd = QString(
             "curl -sf -m 15 -H 'Content-Type: application/json' -d %1 http://127.0.0.1:%2/v1/chat/completions"
-        ).arg(shSingleQuote(QString::fromUtf8(body))).arg(m_cfg.port);
+        ).arg(shSingleQuote(QString::fromUtf8(body))).arg(activePort());
         disconnect(&m_testProc, nullptr, this, nullptr);
-        connect(&m_testProc, &QProcess::finished, this, [this, timer](int code, QProcess::ExitStatus st) {
-            const qint64 ms = timer->elapsed();
-            delete timer;
+        connect(&m_testProc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus st) {
+            const qint64 ms = m_testTimer.elapsed();
             m_testingConnection = false;
             const QByteArray raw = m_testProc.readAllStandardOutput();
             if (st == QProcess::NormalExit && code == 0) {
@@ -2297,25 +2380,30 @@ void Backend::testConnection() {
                 setStatus(tr("API test succeeded: %1").arg(m_testResult));
             } else {
                 m_testResultOk = false;
-                m_testResult = tr("No response on :%1").arg(m_cfg.port);
-                setStatus(tr("API test failed on %1:%2").arg(m_remoteHost).arg(m_cfg.port), true);
+                m_testResult = tr("No response on :%1").arg(activePort());
+                setStatus(tr("API test failed on %1:%2").arg(m_remoteHost).arg(activePort()), true);
             }
             emit testChanged();
             refreshStatus();
+        });
+        connect(&m_testProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+            m_testingConnection = false;
+            m_testResultOk = false;
+            m_testResult = tr("SSH failed");
+            setStatus(tr("API test SSH error: %1").arg(m_testProc.errorString()), true);
+            emit testChanged();
         });
         m_testProc.start("ssh", sshArgs(cmd));
         return;
     }
 
-    QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(m_cfg.port)));
+    QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(activePort())));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setTransferTimeout(15000);
-    auto *timer = new QElapsedTimer();
-    timer->start();
+    m_testTimer.restart();
     auto *reply = m_net.post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, timer] {
-        const qint64 ms = timer->elapsed();
-        delete timer;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        const qint64 ms = m_testTimer.elapsed();
         m_testingConnection = false;
         const bool ok = (reply->error() == QNetworkReply::NoError);
         const QByteArray raw = reply->readAll();
@@ -2551,7 +2639,7 @@ void Backend::setQwen4Basin(bool v) {
     emit configChanged();
 }
 void Backend::setQwen4VramLayers(int v) {
-    v = qBound(0, v, 12);
+    v = qBound(0, v, 40);
     if (m_cfg.qwen4VramLayers == v) return;
     m_cfg.qwen4VramLayers = v;
     emit configChanged();

@@ -115,8 +115,10 @@ SQUID5090_PRESETS = [
     ("zero_loss", "Exact Local Attention", "128K · BasinKV + BF16 SWA"),
 ]
 
-DEFAULT_RE = re.compile(r'^\s*:\s*"\$\{([A-Z0-9_]+):=([^}]*)\}"')
-EXPORT_RE = re.compile(r'^\s*export\s+([A-Z0-9_]+)="\$\{\1:-([^}]*)\}"')
+SERVER_PROC_REGEX = r"(^|/)(squid5090|squid-qwen4) serve "
+
+DEFAULT_RE = re.compile(r'^\s*:\s*"\$\{([A-Z0-9_]+):=((?:\\.|[^}])*)\}"')
+EXPORT_RE = re.compile(r'^\s*export\s+([A-Z0-9_]+)="\$\{\1:-((?:\\.|[^}])*)\}"')
 PLAIN_RE = re.compile(r'^\s*(?:export\s+)?([A-Z0-9_]+)="?([^\n"]*)"?')
 
 
@@ -126,6 +128,7 @@ def shell_escape(val: str) -> str:
         .replace('"', '\\"')
         .replace("$", "\\$")
         .replace("`", "\\`")
+        .replace("}", "\\}")
         .replace("\n", "")
         .replace("\r", "")
     )
@@ -133,7 +136,8 @@ def shell_escape(val: str) -> str:
 
 def shell_unescape(val: str) -> str:
     return (
-        val.replace("\\`", "`")
+        val.replace("\\}", "}")
+        .replace("\\`", "`")
         .replace("\\$", "$")
         .replace('\\"', '"')
         .replace("\\\\", "\\")
@@ -164,12 +168,15 @@ def load_env(env_path: str = ENV_PATH) -> dict:
 
 def save_env(cfg: dict, env_path: str = ENV_PATH) -> None:
     os.makedirs(os.path.dirname(env_path), exist_ok=True)
+    q4 = is_qwen4(str(cfg.get("MODEL", DEFAULT_CFG["MODEL"])))
     lines = [
         "# Managed by squidctl — sourced by ~/Work/models/run-squid.sh",
         "# Explicit command-line env vars (e.g. CTX=262144 run-squid.sh) override these values.",
     ]
     for k in DEFAULT_CFG:
         v = str(cfg.get(k, DEFAULT_CFG[k]))
+        if k == "SQUID_PREFIX_STORE" and q4:
+            continue
         if k == "PRIOR" and (not v or v == "auto"):
             continue
         if k == "QWEN4_PREFIX_DIR" and not v:
@@ -281,34 +288,46 @@ def detect_active_preset(cfg: dict, q4: bool, user_presets: list[dict]) -> tuple
             and cfg["QWEN4_DFLASH2_MODE"] == "nvfp4"
             and cfg["QWEN4_DFLASH2_VOCAB"] == "98304"
             and cfg["QWEN4_LOOKUP"] != "0"
+            and cfg["QWEN4_LOOP4HC"] == "0"
+            and cfg["QWEN4_PI_LORA"] == "0"
+            and cfg["QWEN4_PREFILL_FP8"] != "0"
+            and cfg["QWEN4_MOE_SPEC_BUDGET"] == "0"
+            and cfg["QWEN4_TEMP"] == "1.00"
+            and cfg["QWEN4_TOP_P"] == "0.95"
+            and cfg["QWEN4_MIN_P"] == "0.00"
+            and cfg["QWEN4_TOP_K"] == "20"
+            and cfg["QWEN4_PRESENCE_PENALTY"] == "1.00"
         )
         if base_ok:
             if cfg["CTX"] == "131072" and cfg["QWEN4_BASIN"] == "0" and cfg["QWEN4_MODE"] == "nvfp4" and cfg["QWEN4_KV"] == "q4":
-                if cfg["QWEN4_EFFORT"] == "high":
+                if cfg["QWEN4_EFFORT"] == "high" and cfg["QWEN4_MAX_THINK_TOKENS"] == "0":
                     return "qwen4_daily", "Daily Driver"
-                if cfg["QWEN4_EFFORT"] == "off":
+                if cfg["QWEN4_EFFORT"] == "off" and cfg["QWEN4_MAX_THINK_TOKENS"] == "0":
                     return "qwen4_instant", "Fast Instant Reply"
-                if cfg["QWEN4_EFFORT"] == "low":
+                if cfg["QWEN4_EFFORT"] == "low" and cfg["QWEN4_MAX_THINK_TOKENS"] == "2048" and cfg["MAX_OUT"] == "16384":
                     return "qwen4_decompile", "Decompile & RE"
-            if cfg["CTX"] == "65536" and cfg["QWEN4_BASIN"] == "0" and cfg["QWEN4_MODE"] == "fp8" and cfg["QWEN4_KV"] == "bf16" and cfg["QWEN4_EFFORT"] == "high":
+            if cfg["CTX"] == "65536" and cfg["QWEN4_BASIN"] == "0" and cfg["QWEN4_MODE"] == "fp8" and cfg["QWEN4_KV"] == "bf16" and cfg["QWEN4_EFFORT"] == "high" and cfg["QWEN4_MAX_THINK_TOKENS"] == "0":
                 return "qwen4_quality", "High Precision"
-            if cfg["CTX"] == "262144" and cfg["QWEN4_BASIN"] != "0" and cfg["QWEN4_MODE"] == "nvfp4" and cfg["QWEN4_KV"] == "q4" and cfg["QWEN4_EFFORT"] == "high":
+            if cfg["CTX"] == "262144" and cfg["QWEN4_BASIN"] != "0" and cfg["QWEN4_MODE"] == "nvfp4" and cfg["QWEN4_KV"] == "q4" and cfg["QWEN4_EFFORT"] == "high" and cfg["QWEN4_MAX_THINK_TOKENS"] == "0":
                 return "qwen4_ultralong", "Ultra-Long Context"
         return "custom", "Custom"
     if cfg["FAST"] != "0" and cfg["MTP"] == "7" and cfg["DEMOTE"] == "300":
-        if cfg["CTX"] == "131072" and cfg["BASIN"] != "0" and cfg["LOCAL_KV"] == "wht_q4":
+        n2_ok_daily = (cfg["N2"] == "auto" or cfg["N2"] == "96")
+        n2_ok_long = (cfg["N2"] == "auto" or cfg["N2"] == "80")
+        n2_ok_zero = (cfg["N2"] == "auto" or cfg["N2"] == "64")
+        if cfg["CTX"] == "131072" and cfg["BASIN"] != "0" and cfg["LOCAL_KV"] == "wht_q4" and n2_ok_daily:
             return "daily", "Daily Driver"
-        if cfg["CTX"] == "262144" and cfg["BASIN"] != "0" and cfg["LOCAL_KV"] == "wht_q4":
+        if cfg["CTX"] == "262144" and cfg["BASIN"] != "0" and cfg["LOCAL_KV"] == "wht_q4" and n2_ok_long:
             return "long_session", "Long Session / Big Repo"
-        if cfg["CTX"] == "131072" and cfg["BASIN"] == "0" and cfg["KV"] == "wht_q4" and cfg["LOCAL_KV"] == "wht_q4":
+        if cfg["CTX"] == "131072" and cfg["BASIN"] == "0" and cfg["KV"] == "wht_q4" and cfg["LOCAL_KV"] == "wht_q4" and cfg["N2"] == "0":
             return "dense", "Dense Memory"
-        if cfg["CTX"] == "131072" and cfg["BASIN"] != "0" and cfg["LOCAL_KV"] == "bf16":
+        if cfg["CTX"] == "131072" and cfg["BASIN"] != "0" and cfg["LOCAL_KV"] == "bf16" and n2_ok_zero:
             return "zero_loss", "Exact Local Attention"
     return "custom", "Custom"
 
 
 def probe_server(port: int) -> str:
-    alive = subprocess.run(["pgrep", "-x", "squid5090|squid-qwen4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    alive = subprocess.run(["pgrep", "-f", SERVER_PROC_REGEX], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     if not alive:
         return "stopped"
     try:
@@ -347,7 +366,11 @@ def parse_log_telemetry(log_path: str = LOG_PATH) -> dict:
             head = f.read(8192).decode("utf-8", errors="replace")
             if sz > 16384:
                 f.seek(sz - 16384)
-                tail = f.read().decode("utf-8", errors="replace")
+                raw_tail = f.read()
+                nl = raw_tail.find(b"\n")
+                if nl >= 0 and nl + 1 < len(raw_tail):
+                    raw_tail = raw_tail[nl + 1:]
+                tail = raw_tail.decode("utf-8", errors="replace")
             else:
                 tail = head
         src = head + "\n" + tail
@@ -544,31 +567,35 @@ def build_status(env_path: str = ENV_PATH, models_dir: str = MODELS_DIR, log_pat
 
 def apply_preset_to_cfg(cfg: dict, preset_id: str, presets_path: str = USER_PRESETS_PATH) -> dict:
     if preset_id == "qwen4_daily":
-        cfg.update({"CTX": "131072", "QWEN4_MODE": "nvfp4", "QWEN4_KV": "q4", "QWEN4_EFFORT": "high",
+        cfg.update({"CTX": "131072", "MAX_OUT": "16384", "QWEN4_MODE": "nvfp4", "QWEN4_KV": "q4", "QWEN4_EFFORT": "high",
                     "QWEN4_BASIN": "0", "QWEN4_VRAM_LAYERS": "0", "QWEN4_PLE": "1",
                     "QWEN4_MTP": "1", "QWEN4_MTP_VOCAB": "98304", "QWEN4_DFLASH2": "1",
                     "QWEN4_DFLASH2_MODE": "nvfp4", "QWEN4_DFLASH2_VOCAB": "98304", "QWEN4_LOOKUP": "1",
+                    "QWEN4_LOOP4HC": "0", "QWEN4_PI_LORA": "0", "QWEN4_PREFILL_FP8": "1", "QWEN4_MOE_SPEC_BUDGET": "0",
                     "QWEN4_TEMP": "1.00", "QWEN4_TOP_P": "0.95", "QWEN4_MIN_P": "0.00",
                     "QWEN4_TOP_K": "20", "QWEN4_PRESENCE_PENALTY": "1.00", "QWEN4_MAX_THINK_TOKENS": "0"})
     elif preset_id == "qwen4_instant":
-        cfg.update({"CTX": "131072", "QWEN4_MODE": "nvfp4", "QWEN4_KV": "q4", "QWEN4_EFFORT": "off",
+        cfg.update({"CTX": "131072", "MAX_OUT": "16384", "QWEN4_MODE": "nvfp4", "QWEN4_KV": "q4", "QWEN4_EFFORT": "off",
                     "QWEN4_BASIN": "0", "QWEN4_VRAM_LAYERS": "0", "QWEN4_PLE": "1",
                     "QWEN4_MTP": "1", "QWEN4_MTP_VOCAB": "98304", "QWEN4_DFLASH2": "1",
                     "QWEN4_DFLASH2_MODE": "nvfp4", "QWEN4_DFLASH2_VOCAB": "98304", "QWEN4_LOOKUP": "1",
+                    "QWEN4_LOOP4HC": "0", "QWEN4_PI_LORA": "0", "QWEN4_PREFILL_FP8": "1", "QWEN4_MOE_SPEC_BUDGET": "0",
                     "QWEN4_TEMP": "1.00", "QWEN4_TOP_P": "0.95", "QWEN4_MIN_P": "0.00",
                     "QWEN4_TOP_K": "20", "QWEN4_PRESENCE_PENALTY": "1.00", "QWEN4_MAX_THINK_TOKENS": "0"})
     elif preset_id == "qwen4_quality":
-        cfg.update({"CTX": "65536", "QWEN4_MODE": "fp8", "QWEN4_KV": "bf16", "QWEN4_EFFORT": "high",
+        cfg.update({"CTX": "65536", "MAX_OUT": "16384", "QWEN4_MODE": "fp8", "QWEN4_KV": "bf16", "QWEN4_EFFORT": "high",
                     "QWEN4_BASIN": "0", "QWEN4_VRAM_LAYERS": "0", "QWEN4_PLE": "1",
                     "QWEN4_MTP": "1", "QWEN4_MTP_VOCAB": "98304", "QWEN4_DFLASH2": "1",
                     "QWEN4_DFLASH2_MODE": "nvfp4", "QWEN4_DFLASH2_VOCAB": "98304", "QWEN4_LOOKUP": "1",
+                    "QWEN4_LOOP4HC": "0", "QWEN4_PI_LORA": "0", "QWEN4_PREFILL_FP8": "1", "QWEN4_MOE_SPEC_BUDGET": "0",
                     "QWEN4_TEMP": "1.00", "QWEN4_TOP_P": "0.95", "QWEN4_MIN_P": "0.00",
                     "QWEN4_TOP_K": "20", "QWEN4_PRESENCE_PENALTY": "1.00", "QWEN4_MAX_THINK_TOKENS": "0"})
     elif preset_id == "qwen4_ultralong":
-        cfg.update({"CTX": "262144", "QWEN4_MODE": "nvfp4", "QWEN4_KV": "q4", "QWEN4_EFFORT": "high",
+        cfg.update({"CTX": "262144", "MAX_OUT": "16384", "QWEN4_MODE": "nvfp4", "QWEN4_KV": "q4", "QWEN4_EFFORT": "high",
                     "QWEN4_BASIN": "1", "QWEN4_VRAM_LAYERS": "0", "QWEN4_PLE": "1",
                     "QWEN4_MTP": "1", "QWEN4_MTP_VOCAB": "98304", "QWEN4_DFLASH2": "1",
                     "QWEN4_DFLASH2_MODE": "nvfp4", "QWEN4_DFLASH2_VOCAB": "98304", "QWEN4_LOOKUP": "1",
+                    "QWEN4_LOOP4HC": "0", "QWEN4_PI_LORA": "0", "QWEN4_PREFILL_FP8": "1", "QWEN4_MOE_SPEC_BUDGET": "0",
                     "QWEN4_TEMP": "1.00", "QWEN4_TOP_P": "0.95", "QWEN4_MIN_P": "0.00",
                     "QWEN4_TOP_K": "20", "QWEN4_PRESENCE_PENALTY": "1.00", "QWEN4_MAX_THINK_TOKENS": "0"})
     elif preset_id == "qwen4_decompile":
@@ -576,20 +603,28 @@ def apply_preset_to_cfg(cfg: dict, preset_id: str, presets_path: str = USER_PRES
                     "QWEN4_EFFORT": "low", "QWEN4_BASIN": "0", "QWEN4_VRAM_LAYERS": "0", "QWEN4_PLE": "1",
                     "QWEN4_MTP": "1", "QWEN4_MTP_VOCAB": "98304", "QWEN4_DFLASH2": "1",
                     "QWEN4_DFLASH2_MODE": "nvfp4", "QWEN4_DFLASH2_VOCAB": "98304", "QWEN4_LOOKUP": "1",
+                    "QWEN4_LOOP4HC": "0", "QWEN4_PI_LORA": "0", "QWEN4_PREFILL_FP8": "1", "QWEN4_MOE_SPEC_BUDGET": "0",
                     "QWEN4_TEMP": "1.00", "QWEN4_TOP_P": "0.95", "QWEN4_MIN_P": "0.00",
                     "QWEN4_TOP_K": "20", "QWEN4_PRESENCE_PENALTY": "1.00", "QWEN4_MAX_THINK_TOKENS": "2048"})
     elif preset_id == "daily":
         cfg.update({"CTX": "131072", "BASIN": "1", "KV": "wht_q4", "LOCAL_KV": "wht_q4",
-                    "N2": "auto", "FAST": "1", "MTP": "7", "DEMOTE": "300"})
+                    "N2": "auto", "FAST": "1", "MTP": "7", "DEMOTE": "300",
+                    "SQUID_BASIN_RESIDENT": "2048", "SQUID_BASIN_CAP": "8",
+                    "SQUID_BASIN_ALPHA": "0.25", "SQUID_BASIN_COFETCH": "1", "SQUID_DSPARK_RING": "16384"})
     elif preset_id == "long_session":
         cfg.update({"CTX": "262144", "BASIN": "1", "KV": "wht_q4", "LOCAL_KV": "wht_q4",
-                    "N2": "80", "FAST": "1", "MTP": "7", "DEMOTE": "300"})
+                    "N2": "80", "FAST": "1", "MTP": "7", "DEMOTE": "300",
+                    "SQUID_BASIN_RESIDENT": "2048", "SQUID_BASIN_CAP": "8",
+                    "SQUID_BASIN_ALPHA": "0.25", "SQUID_BASIN_COFETCH": "1", "SQUID_DSPARK_RING": "16384"})
     elif preset_id == "dense":
         cfg.update({"CTX": "131072", "BASIN": "0", "KV": "wht_q4", "LOCAL_KV": "wht_q4",
-                    "N2": "0", "FAST": "1", "MTP": "7", "DEMOTE": "300"})
+                    "N2": "0", "FAST": "1", "MTP": "7", "DEMOTE": "300",
+                    "SQUID_DSPARK_RING": "16384"})
     elif preset_id == "zero_loss":
         cfg.update({"CTX": "131072", "BASIN": "1", "KV": "wht_q4", "LOCAL_KV": "bf16",
-                    "N2": "64", "FAST": "1", "MTP": "7", "DEMOTE": "300"})
+                    "N2": "64", "FAST": "1", "MTP": "7", "DEMOTE": "300",
+                    "SQUID_BASIN_RESIDENT": "2048", "SQUID_BASIN_CAP": "8",
+                    "SQUID_BASIN_ALPHA": "0.25", "SQUID_BASIN_COFETCH": "1", "SQUID_DSPARK_RING": "16384"})
     else:
         for eng in ("squid-qwen4", "squid5090"):
             for up in load_user_presets(eng, presets_path):
@@ -614,8 +649,15 @@ def apply_setting(key: str, value: str, env_path: str = ENV_PATH, presets_path: 
             cfg["QWEN4_DFLASH2"] = "1"
             cfg["QWEN4_LOOP4HC"] = "0"
         elif value.startswith("mtp_"):
+            raw_k = value.split("_", 1)[1]
+            try:
+                k_int = int(raw_k)
+            except ValueError:
+                raise ValueError(f"Invalid MTP depth: {value}")
+            if not (0 <= k_int <= 7):
+                raise ValueError(f"MTP depth out of range [0, 7]: {k_int}")
             cfg["QWEN4_DFLASH2"] = "0"
-            cfg["QWEN4_MTP"] = value.split("_", 1)[1]
+            cfg["QWEN4_MTP"] = str(k_int)
         elif value == "off":
             cfg["QWEN4_DFLASH2"] = "0"
             cfg["QWEN4_MTP"] = "0"
@@ -640,16 +682,20 @@ def apply_setting(key: str, value: str, env_path: str = ENV_PATH, presets_path: 
 
 
 def stop_server_sync() -> bool:
-    subprocess.run(["pkill", "-x", "squid5090|squid-qwen4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(40):
-        alive = subprocess.run(["pgrep", "-x", "squid5090|squid-qwen4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    subprocess.run(["pkill", "-f", SERVER_PROC_REGEX], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for tick in range(40):
+        alive = subprocess.run(["pgrep", "-f", SERVER_PROC_REGEX], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         if not alive:
             return True
+        if tick == 31:
+            subprocess.run(["pkill", "-KILL", "-f", SERVER_PROC_REGEX], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.25)
     return False
 
 
-def start_server_async(env_path: str = ENV_PATH) -> None:
+def start_server_async(env_path: str = ENV_PATH) -> tuple[bool, str]:
+    if not os.path.isfile(ENSURE_SCRIPT):
+        return False, f"Launcher script not found: {ENSURE_SCRIPT}"
     cfg = load_env(env_path)
     env = os.environ.copy()
     env["SQUID_TOOL"] = "lan"
@@ -662,6 +708,7 @@ def start_server_async(env_path: str = ENV_PATH) -> None:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    return True, ""
 
 
 def main():
@@ -675,15 +722,31 @@ def main():
     ap.add_argument("--presets-path", default=USER_PRESETS_PATH)
     args = ap.parse_args()
 
+    action_err = ""
     if args.set:
-        apply_setting(args.set[0], args.set[1], args.env_path, args.presets_path)
+        try:
+            apply_setting(args.set[0], args.set[1], args.env_path, args.presets_path)
+        except ValueError as e:
+            print(json.dumps({"ok": False, "error": str(e)}))
+            sys.exit(1)
     elif args.power == "off":
-        stop_server_sync()
+        if not stop_server_sync():
+            action_err = "Engine did not exit within 10 seconds"
     elif args.power == "on":
-        start_server_async(args.env_path)
+        ok, err = start_server_async(args.env_path)
+        if not ok:
+            action_err = err
     elif args.power == "restart":
-        stop_server_sync()
-        start_server_async(args.env_path)
+        if not stop_server_sync():
+            action_err = "Engine did not exit within 10 seconds"
+        else:
+            ok, err = start_server_async(args.env_path)
+            if not ok:
+                action_err = err
+
+    if action_err:
+        print(json.dumps({"ok": False, "error": action_err}))
+        sys.exit(1)
 
     print(json.dumps(build_status(args.env_path, args.models_dir, args.log_path, args.presets_path)))
 

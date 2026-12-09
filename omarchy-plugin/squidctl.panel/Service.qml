@@ -7,7 +7,6 @@ Item {
 
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")).replace(/\/$/, "")
   readonly property string helperPath: pluginDir + "/squidctl_helper.py"
-  readonly property string appBin: Quickshell.env("HOME") + "/.local/bin/squidctl"
 
   property string state: "stopped" // "running" | "starting" | "stopped"
   property bool running: false
@@ -181,7 +180,7 @@ Item {
   }
 
   function openSquidCtl() {
-    Quickshell.execDetached([appBin])
+    Quickshell.execDetached(["sh", "-c", "exec \"$(command -v squidctl || echo \"$HOME/.local/bin/squidctl\")\""])
   }
 
   Timer {
