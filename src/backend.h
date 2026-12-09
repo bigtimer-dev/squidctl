@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 
 struct SquidConfig {
@@ -67,6 +68,7 @@ struct SquidConfig {
     bool qwen4Loop4hcMtpAdapter = true;
     bool qwen4PrefillFp8 = true;
     int qwen4MoeSpecBudget = 0;
+    bool qwen4PiLora = false;
 
     bool operator==(const SquidConfig &o) const;
     bool operator!=(const SquidConfig &o) const { return !(*this == o); }
@@ -78,8 +80,18 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList presets READ presets NOTIFY configChanged)
     Q_PROPERTY(QString activePreset READ activePreset NOTIFY configChanged)
     Q_PROPERTY(bool isQwen4 READ isQwen4 NOTIFY configChanged)
+    Q_PROPERTY(QString currentModelLabel READ currentModelLabel NOTIFY configChanged)
+
+    Q_PROPERTY(bool hasDflash2 READ hasDflash2 NOTIFY modelsChanged)
+    Q_PROPERTY(bool hasLoop4hc READ hasLoop4hc NOTIFY modelsChanged)
+    Q_PROPERTY(bool hasLoop4hcMtpAdapter READ hasLoop4hcMtpAdapter NOTIFY modelsChanged)
+    Q_PROPERTY(bool hasPiLora READ hasPiLora NOTIFY modelsChanged)
+    Q_PROPERTY(QString effectiveQwen4Drafter READ effectiveQwen4Drafter NOTIFY configChanged)
+    Q_PROPERTY(QVariantList configWarnings READ configWarnings NOTIFY configChanged)
 
     Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
+    Q_PROPERTY(QVariantList modelFamilies READ modelFamilies NOTIFY modelsChanged)
+    Q_PROPERTY(QString activeModelFamily READ activeModelFamily NOTIFY configChanged)
     Q_PROPERTY(QVariantList priors READ priors NOTIFY modelsChanged)
     Q_PROPERTY(QString model READ model WRITE setModel NOTIFY configChanged)
     Q_PROPERTY(bool uncensor READ uncensor WRITE setUncensor NOTIFY configChanged)
@@ -141,8 +153,16 @@ class Backend : public QObject {
     Q_PROPERTY(bool qwen4Loop4hcMtpAdapter READ qwen4Loop4hcMtpAdapter WRITE setQwen4Loop4hcMtpAdapter NOTIFY configChanged)
     Q_PROPERTY(bool qwen4PrefillFp8 READ qwen4PrefillFp8 WRITE setQwen4PrefillFp8 NOTIFY configChanged)
     Q_PROPERTY(int qwen4MoeSpecBudget READ qwen4MoeSpecBudget WRITE setQwen4MoeSpecBudget NOTIFY configChanged)
+    Q_PROPERTY(bool qwen4PiLora READ qwen4PiLora WRITE setQwen4PiLora NOTIFY configChanged)
 
     Q_PROPERTY(bool dirty READ dirty NOTIFY configChanged)
+    Q_PROPERTY(bool needsRestart READ needsRestart NOTIFY configChanged)
+    Q_PROPERTY(QString restartReason READ restartReason NOTIFY configChanged)
+    Q_PROPERTY(QString vramFitLevel READ vramFitLevel NOTIFY configChanged)
+    Q_PROPERTY(QString vramFitLabel READ vramFitLabel NOTIFY configChanged)
+    Q_PROPERTY(QString vramFitDetail READ vramFitDetail NOTIFY configChanged)
+    Q_PROPERTY(QVariantList userPresets READ userPresets NOTIFY userPresetsChanged)
+    Q_PROPERTY(QString apiUrl READ apiUrl NOTIFY configChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
     Q_PROPERTY(QString commandPreview READ commandPreview NOTIFY configChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusChanged)
@@ -151,6 +171,13 @@ class Backend : public QObject {
     Q_PROPERTY(QString serverState READ serverState NOTIFY serverChanged)
     Q_PROPERTY(QString runningSummary READ runningSummary NOTIFY serverChanged)
     Q_PROPERTY(QString serverLog READ serverLog NOTIFY serverChanged)
+    Q_PROPERTY(QString serverLogHtml READ serverLogHtml NOTIFY serverChanged)
+    Q_PROPERTY(QString liveFreeVram READ liveFreeVram NOTIFY serverChanged)
+    Q_PROPERTY(QString liveCachedExperts READ liveCachedExperts NOTIFY serverChanged)
+    Q_PROPERTY(QString liveLastDecodeTps READ liveLastDecodeTps NOTIFY serverChanged)
+    Q_PROPERTY(bool testingConnection READ testingConnection NOTIFY testChanged)
+    Q_PROPERTY(QString testResult READ testResult NOTIFY testChanged)
+    Q_PROPERTY(bool testResultOk READ testResultOk NOTIFY testChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY serverChanged)
     Q_PROPERTY(QString remoteHost READ remoteHost CONSTANT)
 
@@ -164,8 +191,18 @@ public:
     QVariantList presets() const;
     QString activePreset() const;
     bool isQwen4() const;
+    QString currentModelLabel() const;
+
+    bool hasDflash2() const { return m_hasDflash2; }
+    bool hasLoop4hc() const { return m_hasLoop4hc; }
+    bool hasLoop4hcMtpAdapter() const { return m_hasLoop4hcMtpAdapter; }
+    bool hasPiLora() const { return m_hasPiLora; }
+    QString effectiveQwen4Drafter() const;
+    QVariantList configWarnings() const;
 
     QVariantList models() const { return m_models; }
+    QVariantList modelFamilies() const { return m_modelFamilies; }
+    QString activeModelFamily() const;
     QVariantList priors() const { return m_priors; }
 
     QString model() const { return m_cfg.model; }
@@ -228,8 +265,16 @@ public:
     bool qwen4Loop4hcMtpAdapter() const { return m_cfg.qwen4Loop4hcMtpAdapter; }
     bool qwen4PrefillFp8() const { return m_cfg.qwen4PrefillFp8; }
     int qwen4MoeSpecBudget() const { return m_cfg.qwen4MoeSpecBudget; }
+    bool qwen4PiLora() const { return m_cfg.qwen4PiLora; }
 
     bool dirty() const { return m_cfg != m_saved; }
+    bool needsRestart() const;
+    QString restartReason() const;
+    QString vramFitLevel() const;
+    QString vramFitLabel() const;
+    QString vramFitDetail() const;
+    QVariantList userPresets() const;
+    QString apiUrl() const;
     QString configPath() const { return m_configPath; }
     QString commandPreview() const;
     QString statusMessage() const { return m_statusMessage; }
@@ -238,6 +283,13 @@ public:
     QString serverState() const { return m_serverState; }
     QString runningSummary() const { return m_runningSummary; }
     QString serverLog() const { return m_serverLog; }
+    QString serverLogHtml() const { return m_serverLogHtml; }
+    QString liveFreeVram() const { return m_liveFreeVram; }
+    QString liveCachedExperts() const { return m_liveCachedExperts; }
+    QString liveLastDecodeTps() const { return m_liveLastDecodeTps; }
+    bool testingConnection() const { return m_testingConnection; }
+    QString testResult() const { return m_testResult; }
+    bool testResultOk() const { return m_testResultOk; }
     bool busy() const { return m_actionRunning; }
     QString remoteHost() const { return m_remoteHost; }
 
@@ -296,8 +348,14 @@ public:
     void setQwen4Loop4hcMtpAdapter(bool v);
     void setQwen4PrefillFp8(bool v);
     void setQwen4MoeSpecBudget(int v);
+    void setQwen4PiLora(bool v);
 
     Q_INVOKABLE void applyPreset(const QString &presetId);
+    Q_INVOKABLE bool saveUserPreset(const QString &name);
+    Q_INVOKABLE bool deleteUserPreset(const QString &presetId);
+    Q_INVOKABLE void selectModelFamily(const QString &familyId);
+    Q_INVOKABLE void selectQwen4Drafter(const QString &drafter);
+    Q_INVOKABLE void applyQuickFix(const QString &fixId);
     Q_INVOKABLE void resetDefaults();
     Q_INVOKABLE bool save();
     Q_INVOKABLE void startServer();
@@ -306,6 +364,11 @@ public:
     Q_INVOKABLE void refreshModels();
     Q_INVOKABLE void refreshStatus();
     Q_INVOKABLE void copyCommand();
+    Q_INVOKABLE void copyApiUrl();
+    Q_INVOKABLE void copyServerLog();
+    Q_INVOKABLE void testConnection();
+    Q_INVOKABLE QString localPathFromUrl(const QUrl &url) const;
+    Q_INVOKABLE QUrl folderUrlForPath(const QString &path) const;
 
     static QString serializeEnv(const SquidConfig &cfg);
     static SquidConfig parseEnv(const QString &text);
@@ -315,14 +378,47 @@ signals:
     void modelsChanged();
     void statusChanged();
     void serverChanged();
+    void userPresetsChanged();
+    void testChanged();
 
 private:
     enum class ActionKind { None, Start, Stop, Restart };
 
+    struct UserPreset {
+        QString id;
+        QString name;
+        QString engine; // "squid-qwen4" or "squid5090"
+        QString envText;
+        QString summary;
+    };
+
+    struct LiveTelemetry {
+        bool valid = false;
+        bool isQwen4 = false;
+        int ctx = 0;
+        QString kv;
+        QString mode;
+        bool basin = false;
+        QString drafter; // "dflash2" | "mtp" | "off"
+        bool loop4hc = false;
+        bool visionKnown = false;
+        bool vision = true;
+    };
+
+    struct VramEstimate {
+        QString level;  // "ok" | "tight" | "oom"
+        QString label;
+        QString detail;
+    };
+
+    VramEstimate estimateVramFit() const;
     void loadFromDisk();
+    void loadUserPresets();
+    bool saveUserPresetsToDisk();
     void setStatus(const QString &msg, bool error = false);
     void updateLogTail();
     void applyLogAndTelemetry(const QString &headText, const QString &tailText);
+    static QString formatLogAsHtml(const QString &plain);
     void probeHealth();
     void launchEnsureProcess();
     void finishAction(bool ok, const QString &message);
@@ -334,6 +430,7 @@ private:
 
     QString m_remoteHost;
     QString m_configPath;
+    QString m_userPresetsPath;
     QString m_modelsDir;
     QString m_repoPriorsDir;
     QString m_qwen4PriorsDir;
@@ -344,8 +441,18 @@ private:
 
     SquidConfig m_cfg;
     SquidConfig m_saved;
+    SquidConfig m_launchedCfg;
+    bool m_hasLaunchedSnapshot = false;
+    QList<UserPreset> m_userPresets;
     QVariantList m_models;
+    QVariantList m_modelFamilies;
+    QMap<QString, QString> m_lastVariantByFamily;
     QVariantList m_priors;
+
+    bool m_hasDflash2 = false;
+    bool m_hasLoop4hc = false;
+    bool m_hasLoop4hcMtpAdapter = false;
+    bool m_hasPiLora = false;
 
     QString m_statusMessage;
     bool m_hasError = false;
@@ -353,6 +460,14 @@ private:
     QString m_serverState = "stopped";
     QString m_runningSummary;
     QString m_serverLog;
+    QString m_serverLogHtml;
+    QString m_liveFreeVram;
+    QString m_liveCachedExperts;
+    QString m_liveLastDecodeTps;
+    LiveTelemetry m_liveTelemetry;
+    bool m_testingConnection = false;
+    QString m_testResult;
+    bool m_testResultOk = false;
     bool m_processAlive = false;
     bool m_httpHealthy = false;
     bool m_actionRunning = false;
@@ -363,5 +478,6 @@ private:
     int m_stopWaitTicks = 0;
     QProcess m_pgrepProc;
     QProcess m_actionProc;
+    QProcess m_testProc;
     QNetworkAccessManager m_net;
 };

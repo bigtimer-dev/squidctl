@@ -346,6 +346,237 @@ private slots:
         QVERIFY(translator.translate("Main", "Unknown").isNull());
     }
 
+    void qwen4PiLoraRoundTripsEnv()
+    {
+        SquidConfig cfg;
+        cfg.model = "qwen4";
+        cfg.qwen4PiLora = true;
+        const QString serialized = Backend::serializeEnv(cfg);
+        QVERIFY(serialized.contains("QWEN4_PI_LORA:=1"));
+        const SquidConfig parsed = Backend::parseEnv(serialized);
+        QVERIFY(parsed.qwen4PiLora);
+
+        cfg.qwen4PiLora = false;
+        const SquidConfig parsedOff = Backend::parseEnv(Backend::serializeEnv(cfg));
+        QVERIFY(!parsedOff.qwen4PiLora);
+    }
+
+    void addonDetectionDrafterAndWarnings()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("qwen4-35b-a3b-squid");
+        write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        // Add-on folders (including one with config.json) must NOT appear as standalone checkpoints.
+        root.mkpath("qwen4-35b-a3b-dflash2");
+        write(dir.filePath("qwen4-35b-a3b-dflash2/config.json"), "{}");
+        write(dir.filePath("qwen4-35b-a3b-dflash2/model.safetensors"), "df2");
+        root.mkpath("loop4hc");
+        write(dir.filePath("loop4hc/loop4hc_v30_qwen4_35b_zero_lora_fp32.safetensors"), "l4");
+        write(dir.filePath("loop4hc/loop4hc_mtp_adapter.safetensors"), "mtp");
+        root.mkpath("qwen4-pi-lora");
+        write(dir.filePath("qwen4-pi-lora/adapter_model.safetensors"), "pi");
+
+        Backend backend(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
+        QCOMPARE(backend.models().size(), 1);
+        QVERIFY(backend.hasDflash2());
+        QVERIFY(backend.hasLoop4hc());
+        QVERIFY(backend.hasLoop4hcMtpAdapter());
+        QVERIFY(backend.hasPiLora());
+
+        backend.setModel("qwen4");
+        QCOMPARE(backend.effectiveQwen4Drafter(), QString("dflash2"));
+
+        // Enabling Loop4-HC overrides DFlash 2 -> effective drafter becomes MTP, with an info notice.
+        backend.setQwen4Loop4hc(true);
+        QCOMPARE(backend.effectiveQwen4Drafter(), QString("mtp"));
+        QVERIFY(!backend.configWarnings().isEmpty());
+
+        // Switching drafter to off disables drafting cleanly.
+        backend.selectQwen4Drafter("off");
+        QCOMPARE(backend.effectiveQwen4Drafter(), QString("off"));
+        QCOMPARE(backend.qwen4Dflash2(), false);
+        QCOMPARE(backend.qwen4Mtp(), 0);
+
+        // Selecting DFlash 2 turns Loop4-HC off and restores DFlash 2.
+        backend.selectQwen4Drafter("dflash2");
+        QCOMPARE(backend.qwen4Loop4hc(), false);
+        QCOMPARE(backend.effectiveQwen4Drafter(), QString("dflash2"));
+
+        // >128K without BasinQSA produces a warning with a one-click fix.
+        backend.setCtx(262144);
+        backend.setQwen4Basin(false);
+        bool sawBasinWarn = false;
+        for (const QVariant &w : backend.configWarnings()) {
+            if (w.toMap().value("fixId").toString() == "enable_qwen4_basin")
+                sawBasinWarn = true;
+        }
+        QVERIFY(sawBasinWarn);
+        backend.applyQuickFix("enable_qwen4_basin");
+        QVERIFY(backend.qwen4Basin());
+
+        // Squid5090 warnings + quick fixes.
+        backend.setModel("inkblot");
+        backend.setBasin(false);
+        backend.setCtx(262144);
+        backend.setLocalKv("q4");
+        QVERIFY(backend.configWarnings().size() >= 2);
+        backend.applyQuickFix("enable_basin");
+        backend.applyQuickFix("local_kv_wht_q4");
+        QVERIFY(backend.basin());
+        QCOMPARE(backend.localKv(), QString("wht_q4"));
+    }
+
+    void groupsVariantsIntoModelFamiliesAndRemembersChoice()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("qwen4-35b-a3b-squid");
+        write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        root.mkpath("qwen4-35b-a3b-obliterated-squid");
+        write(dir.filePath("qwen4-35b-a3b-obliterated-squid/qwen4-model.safetensors"), "q4o");
+        root.mkpath("inkblot-2-mini-uncensored-squid");
+        root.mkpath("caveling-2-mini-uncensored-squid");
+        root.mkpath("inkling-2-mini-official");
+
+        Backend backend(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
+        QCOMPARE(backend.modelFamilies().size(), 2);
+        QCOMPARE(backend.modelFamilies().at(0).toMap().value("id").toString(), QString("qwen4"));
+        QCOMPARE(backend.modelFamilies().at(0).toMap().value("variants").toList().size(), 2);
+        QCOMPARE(backend.modelFamilies().at(1).toMap().value("id").toString(), QString("inkling"));
+        QCOMPARE(backend.modelFamilies().at(1).toMap().value("variants").toList().size(), 3);
+
+        // Pick a non-default variant in Qwen4, switch to Inkling, then switch back to Qwen4.
+        backend.setModel("qwen4-obliterated");
+        QCOMPARE(backend.activeModelFamily(), QString("qwen4"));
+        backend.selectModelFamily("inkling");
+        QCOMPARE(backend.activeModelFamily(), QString("inkling"));
+        QCOMPARE(backend.model(), QString("inkblot"));
+
+        backend.setModel("caveling");
+        backend.selectModelFamily("qwen4");
+        QCOMPARE(backend.model(), QString("qwen4-obliterated"));
+
+        backend.selectModelFamily("inkling");
+        QCOMPARE(backend.model(), QString("caveling"));
+    }
+
+    void folderUrlConversionHandlesPathsAndSpaces()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("ssd cache");
+        const QString folderPath = dir.filePath("ssd cache");
+
+        Backend backend(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
+        const QUrl u = backend.folderUrlForPath(folderPath);
+        QVERIFY(u.isLocalFile());
+        QCOMPARE(backend.localPathFromUrl(u), QDir::cleanPath(folderPath));
+
+        // Non-existent path falls back to home directory.
+        const QUrl fallback = backend.folderUrlForPath(dir.filePath("does-not-exist"));
+        QCOMPARE(backend.localPathFromUrl(fallback), QDir::cleanPath(QDir::homePath()));
+    }
+
+    void vramFitEstimatesMatch8GbConstraints()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("qwen4-35b-a3b-squid");
+        write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        root.mkpath("qwen4-35b-a3b-dflash2");
+        write(dir.filePath("qwen4-35b-a3b-dflash2/model.safetensors"), "df2");
+
+        Backend backend(dir.filePath("env"), dir.path(), dir.filePath("squid.log"), {}, false);
+        backend.setModel("qwen4");
+        QCOMPARE(backend.vramFitLevel(), QString("ok"));
+
+        // 256K without BasinQSA should flag OOM on 8 GB.
+        backend.setCtx(262144);
+        backend.setQwen4Basin(false);
+        QCOMPARE(backend.vramFitLevel(), QString("oom"));
+
+        // Enabling BasinQSA brings it back to comfortable fit.
+        backend.setQwen4Basin(true);
+        QCOMPARE(backend.vramFitLevel(), QString("ok"));
+
+        // Exact BF16 weights + BF16 KV at 128K without BasinQSA -> OOM.
+        backend.setCtx(131072);
+        backend.setQwen4Basin(false);
+        backend.setQwen4Mode("exact");
+        backend.setQwen4Kv("bf16");
+        QCOMPARE(backend.vramFitLevel(), QString("oom"));
+
+        // Squid5090 256K without BasinKV -> OOM.
+        backend.setModel("inkblot");
+        backend.setCtx(262144);
+        backend.setBasin(false);
+        QCOMPARE(backend.vramFitLevel(), QString("oom"));
+        backend.setBasin(true);
+        QCOMPARE(backend.vramFitLevel(), QString("ok"));
+    }
+
+    void customUserPresetsPersistApplyAndDelete()
+    {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        root.mkpath("qwen4-35b-a3b-squid");
+        write(dir.filePath("qwen4-35b-a3b-squid/qwen4-model.safetensors"), "q4");
+        const QString envPath = dir.filePath("cfg/env");
+
+        QString savedId;
+        {
+            Backend backend(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
+            backend.setModel("qwen4");
+            backend.setQwen4Effort("low");
+            backend.setQwen4PiLora(true);
+            backend.setQwen4PrefixDir("/tmp/ssd-cache");
+            QVERIFY(backend.saveUserPreset("My Pi Setup"));
+            QCOMPARE(backend.userPresets().size(), 1);
+            savedId = backend.userPresets().first().toMap().value("id").toString();
+            QCOMPARE(backend.activePreset(), savedId);
+        }
+
+        // Reload in a fresh Backend instance and verify persistence + engine filtering + apply + delete.
+        Backend reloaded(envPath, dir.path(), dir.filePath("squid.log"), {}, false);
+        reloaded.setModel("inkblot");
+        QCOMPARE(reloaded.userPresets().size(), 0); // Filtered out for squid5090 engine.
+
+        reloaded.setModel("qwen4");
+        QCOMPARE(reloaded.userPresets().size(), 1);
+        reloaded.applyPreset("qwen4_daily");
+        QCOMPARE(reloaded.qwen4Effort(), QString("high"));
+        reloaded.applyPreset(savedId);
+        QCOMPARE(reloaded.qwen4Effort(), QString("low"));
+        QCOMPARE(reloaded.qwen4PiLora(), true);
+        QCOMPARE(reloaded.qwen4PrefixDir(), QString("/tmp/ssd-cache"));
+
+        QVERIFY(reloaded.deleteUserPreset(savedId));
+        QCOMPARE(reloaded.userPresets().size(), 0);
+    }
+
+    void liveTelemetryAndColorizedLogHtml()
+    {
+        QTemporaryDir dir;
+        const QString logPath = dir.filePath("squid.log");
+        write(logPath,
+              "[weights] Qwen4-35B-A3B loaded mode=nvfp4 in 12.1s | MTP=off\n"
+              "[dflash2] Loaded block-8 draft mode=nvfp4\n"
+              "[dcache] Qwen4 decode cache: 3095 host experts cached\n"
+              "[engine] Qwen4 initialized max_ctx=131072 | kv=q4 | free VRAM=126 MiB / 7857 MiB\n"
+              "Warning: sample warn line\n"
+              "[req] prompt=42 (cached=0) gen=128 | prefill=90.0ms | decode=800.0ms (160.0 tok/s)\n");
+
+        Backend backend(dir.filePath("env"), dir.path(), logPath, {}, false);
+        backend.refreshStatus();
+        QCOMPARE(backend.liveFreeVram(), QString("126 MiB"));
+        QCOMPARE(backend.liveCachedExperts(), QString("3095 experts"));
+        QCOMPARE(backend.liveLastDecodeTps(), QString("160.0 tok/s"));
+        QVERIFY(backend.serverLogHtml().contains("#f5be67")); // Warning highlighted amber
+        QVERIFY(backend.serverLogHtml().contains("#7ee0b4")); // [req] highlighted green
+        QVERIFY(backend.serverLogHtml().contains("#8cc4ff")); // [engine] highlighted blue
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents)
     {

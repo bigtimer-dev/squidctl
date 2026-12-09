@@ -2,9 +2,13 @@
 
 #include <QClipboard>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcessEnvironment>
@@ -102,7 +106,8 @@ bool SquidConfig::operator==(const SquidConfig &o) const {
         && almostEqual(qwen4Loop4hcCd, o.qwen4Loop4hcCd)
         && qwen4Loop4hcMtpAdapter == o.qwen4Loop4hcMtpAdapter
         && qwen4PrefillFp8 == o.qwen4PrefillFp8
-        && qwen4MoeSpecBudget == o.qwen4MoeSpecBudget;
+        && qwen4MoeSpecBudget == o.qwen4MoeSpecBudget
+        && qwen4PiLora == o.qwen4PiLora;
 }
 
 Backend::Backend(const QString &configPath, const QString &modelsDir,
@@ -115,6 +120,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
         m_configPath = configPath.isEmpty()
             ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/squidctl/env"
             : configPath;
+        m_userPresetsPath = QFileInfo(m_configPath).path() + "/presets.json";
         m_modelsDir = modelsDir.isEmpty() ? QDir::homePath() + "/Work/models" : modelsDir;
         m_repoPriorsDir = modelsDir.isEmpty() ? QDir::homePath() + "/Work/squid5090/tools/decode-cache" : QString();
         m_qwen4PriorsDir = modelsDir.isEmpty() ? QDir::homePath() + "/Work/squid-qwen4/tools/decode-cache" : QString();
@@ -129,6 +135,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
                 remoteHome = h;
         }
         m_configPath = configPath.isEmpty() ? remoteHome + "/.config/squidctl/env" : configPath;
+        m_userPresetsPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/squidctl/presets.json";
         m_modelsDir = modelsDir.isEmpty() ? remoteHome + "/Work/models" : modelsDir;
         m_repoPriorsDir = modelsDir.isEmpty() ? remoteHome + "/Work/squid5090/tools/decode-cache" : QString();
         m_qwen4PriorsDir = modelsDir.isEmpty() ? remoteHome + "/Work/squid-qwen4/tools/decode-cache" : QString();
@@ -138,6 +145,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
 
     refreshModels();
     loadFromDisk();
+    loadUserPresets();
 
     connect(&m_pgrepProc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         if (!m_remoteHost.isEmpty()) {
@@ -176,6 +184,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
             if (next != m_serverState) {
                 m_serverState = next;
                 emit serverChanged();
+                emit configChanged();
             }
 
             if (hi >= 0 && ti > hi) {
@@ -194,6 +203,7 @@ Backend::Backend(const QString &configPath, const QString &modelsDir,
             if (m_serverState != next) {
                 m_serverState = next;
                 emit serverChanged();
+                emit configChanged();
             }
         } else {
             probeHealth();
@@ -275,6 +285,10 @@ Backend::~Backend() {
         m_actionProc.kill();
         m_actionProc.waitForFinished(500);
     }
+    if (m_testProc.state() != QProcess::NotRunning) {
+        m_testProc.kill();
+        m_testProc.waitForFinished(500);
+    }
 }
 
 bool Backend::isQwen4() const {
@@ -291,6 +305,123 @@ bool Backend::isQwen4() const {
     return false;
 }
 
+QString Backend::currentModelLabel() const {
+    for (const QVariant &v : m_models) {
+        const QVariantMap m = v.toMap();
+        if (m.value("id").toString() == m_cfg.model)
+            return m.value("label").toString();
+    }
+    return m_cfg.model;
+}
+
+QString Backend::activeModelFamily() const {
+    if (m_cfg.model == "qwen4" || m_cfg.model == "qwen4-35b-a3b"
+        || m_cfg.model == "qwen4-obliterated" || m_cfg.model == "qwen4-35b-a3b-obliterated")
+        return "qwen4";
+    if (m_cfg.model == "inkblot" || m_cfg.model == "caveling"
+        || m_cfg.model == "caveling-hermes" || m_cfg.model == "hermes"
+        || m_cfg.model == "base" || m_cfg.model == "official")
+        return "inkling";
+    for (const QVariant &f : m_modelFamilies) {
+        const QVariantMap fm = f.toMap();
+        for (const QVariant &v : fm.value("variants").toList()) {
+            if (v.toMap().value("id").toString() == m_cfg.model)
+                return fm.value("id").toString();
+        }
+    }
+    return m_cfg.model;
+}
+
+QString Backend::effectiveQwen4Drafter() const {
+    if (m_cfg.qwen4Dflash2 && !m_cfg.qwen4Loop4hc && m_hasDflash2)
+        return "dflash2";
+    if (m_cfg.qwen4Mtp > 0)
+        return "mtp";
+    return "off";
+}
+
+QVariantList Backend::configWarnings() const {
+    QVariantList out;
+    if (isQwen4()) {
+        if (m_cfg.ctx > 131072 && !m_cfg.qwen4Basin) {
+            out.append(QVariantMap{
+                {"severity", "warning"},
+                {"text", tr("Context above 128K needs RAM-backed KV (BasinQSA) to fit in 8 GB VRAM.")},
+                {"fixId", "enable_qwen4_basin"},
+                {"fixLabel", tr("Enable BasinQSA")}
+            });
+        }
+        if (m_cfg.qwen4Kv == "bf16" && m_cfg.ctx > 65536 && !m_cfg.qwen4Basin) {
+            out.append(QVariantMap{
+                {"severity", "warning"},
+                {"text", tr("Exact BF16 KV above 64K may run out of 8 GB VRAM. Use Q4 KV or 64K context.")},
+                {"fixId", "qwen4_kv_q4"},
+                {"fixLabel", tr("Use Q4 KV")}
+            });
+        }
+        if (m_cfg.qwen4Loop4hc && !m_hasLoop4hc) {
+            out.append(QVariantMap{
+                {"severity", "warning"},
+                {"text", tr("Loop4-HC is turned on, but its checkpoint was not found in models/loop4hc.")},
+                {"fixId", "disable_loop4hc"},
+                {"fixLabel", tr("Turn Off")}
+            });
+        } else if (m_cfg.qwen4Loop4hc && m_cfg.qwen4Dflash2) {
+            out.append(QVariantMap{
+                {"severity", "info"},
+                {"text", m_cfg.qwen4Mtp > 0
+                    ? tr("Loop4-HC cannot run with DFlash 2 — the server will automatically use built-in MTP drafting instead.")
+                    : tr("Loop4-HC disables DFlash 2, and MTP is off — speculative drafting will be inactive.")},
+                {"fixId", ""},
+                {"fixLabel", ""}
+            });
+        }
+        if (m_cfg.qwen4Dflash2 && !m_cfg.qwen4Loop4hc && !m_hasDflash2) {
+            out.append(QVariantMap{
+                {"severity", "warning"},
+                {"text", tr("DFlash 2 weights were not found in models/qwen4-35b-a3b-dflash2 — falling back to MTP.")},
+                {"fixId", "use_qwen4_mtp"},
+                {"fixLabel", tr("Switch to MTP")}
+            });
+        }
+        if (m_cfg.qwen4PiLora && !m_hasPiLora) {
+            out.append(QVariantMap{
+                {"severity", "warning"},
+                {"text", tr("Pi Coding LoRA is turned on, but adapter files were not found in models/qwen4-pi-lora.")},
+                {"fixId", "disable_pi_lora"},
+                {"fixLabel", tr("Turn Off")}
+            });
+        }
+        return out;
+    }
+
+    if (m_cfg.ctx > 131072 && !m_cfg.basin) {
+        out.append(QVariantMap{
+            {"severity", "warning"},
+            {"text", tr("Context above 128K requires BasinKV on 8 GB VRAM.")},
+            {"fixId", "enable_basin"},
+            {"fixLabel", tr("Enable BasinKV")}
+        });
+    }
+    if (m_cfg.localKv == "q4") {
+        out.append(QVariantMap{
+            {"severity", "warning"},
+            {"text", tr("Plain Q4 local KV noticeably hurts quality. Switch to WHT-Q4 (recommended) or BF16.")},
+            {"fixId", "local_kv_wht_q4"},
+            {"fixLabel", tr("Use WHT-Q4")}
+        });
+    }
+    if (!m_cfg.fast && m_cfg.mtp > 0) {
+        out.append(QVariantMap{
+            {"severity", "info"},
+            {"text", tr("Speculative drafting (MTP) is slower in GPU-only mode.")},
+            {"fixId", "disable_mtp"},
+            {"fixLabel", tr("Turn Off MTP")}
+        });
+    }
+    return out;
+}
+
 QVariantList Backend::presets() const {
     if (isQwen4()) {
         const bool oblit = (m_cfg.model == "qwen4-obliterated" || m_cfg.model == "qwen4-35b-a3b-obliterated");
@@ -301,45 +432,45 @@ QVariantList Backend::presets() const {
                     {"shortcut", "1"},
                     {"name", tr("Daily Driver (DealignAI Uncensored)")},
                     {"badge", tr("Recommended")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 BlockVer + FP8 Prefill · pres=1.0")},
-                    {"metrics", tr("142–196 tok/s · 142–153 tok/s @ 64K · 1.20–1.29K prefill · 12.1 s load")},
-                    {"notes", tr("DFlash 2 block-8 adaptive draft with lossless Block Verification (+4–6% stochastic), cp.async fused TC NVFP4, Ada FP8 prefill, v2blend prior + bulk Bank-A, and ThinkGuard.")}
+                    {"subtitle", tr("Best balance of speed, quality & thinking for everyday use")},
+                    {"metrics", tr("128K context · High thinking · ~142–196 tok/s")},
+                    {"notes", tr("Uses fast DFlash 2 drafting, Q4 KV cache in VRAM, and loop-safe sampling.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_instant"},
                     {"shortcut", "2"},
                     {"name", tr("Fast Instant Reply")},
                     {"badge", tr("No Think")},
-                    {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + Lookup · effort=off · pres=1.0")},
-                    {"metrics", tr("142–196 tok/s code (95% HumanEval) · zero thinking delay · 3,095 cached")},
-                    {"notes", tr("Disables default thinking block for instant replies and coding (196 tok/s HumanEval exact; optional MoE-Spec Budget=12 hits 206 tok/s). For multi-step `-O2` decompilation, prefer Preset 5.")}
+                    {"subtitle", tr("Skips reasoning steps for immediate answers and quick edits")},
+                    {"metrics", tr("128K context · Thinking off · ~142–196 tok/s")},
+                    {"notes", tr("Best when you want instant replies without waiting for a thinking block.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_quality"},
                     {"shortcut", "3"},
-                    {"name", tr("High-Precision FP8 + BF16 KV")},
+                    {"name", tr("High Precision")},
                     {"badge", tr("Max Accuracy")},
-                    {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + MTP · pres=1.0 · ThinkGuard")},
-                    {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
-                    {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and ThinkGuard anti-loop protection.")}
+                    {"subtitle", tr("Exact BF16 memory & FP8 weights for maximum precision")},
+                    {"metrics", tr("64K context · High thinking · ~55–68 tok/s")},
+                    {"notes", tr("Zero KV compression drift; trades context length and speed for exact attention.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_ultralong"},
                     {"shortcut", "4"},
-                    {"name", tr("Ultra-Long 256K BasinQSA")},
+                    {"name", tr("Ultra-Long Context")},
                     {"badge", "256K+"},
-                    {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 + MTP · pres=1.0 · ThinkGuard")},
-                    {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
-                    {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and ThinkGuard loop protection.")}
+                    {"subtitle", tr("Spills cold memory to system RAM for huge codebases & docs")},
+                    {"metrics", tr("256K context · BasinQSA on · High thinking")},
+                    {"notes", tr("Keeps long 256K–1M sessions fitting inside 8 GB VRAM.")}
                 },
                 QVariantMap{
                     {"id", "qwen4_decompile"},
                     {"shortcut", "5"},
-                    {"name", tr("Decompile & Code Understanding")},
+                    {"name", tr("Decompile & Reverse Engineering")},
                     {"badge", tr("RE / Code")},
-                    {"subtitle", tr("128K Q4 KV + NVFP4 + MTP · effort=low · think≤2048 · pres=1.0 · max_out=16K")},
-                    {"metrics", tr("~78–85 tok/s · 4/5 DecompileBench (100% T1–T4 -O0/-O2) · zero loops")},
-                    {"notes", tr("Benchmarked best setup for binary decompilation & code analysis in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
+                    {"subtitle", tr("Tuned for Ghidra & binary analysis without runaway thinking loops")},
+                    {"metrics", tr("128K context · Low thinking (≤2K) · 16K max reply")},
+                    {"notes", tr("Caps thinking at 2048 tokens with anti-loop penalty for reliable -O2 decompilation.")}
                 }
             };
         }
@@ -349,45 +480,45 @@ QVariantList Backend::presets() const {
                 {"shortcut", "1"},
                 {"name", tr("Daily Driver")},
                 {"badge", tr("Recommended")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 BlockVer + FP8 Prefill · pres=1.0")},
-                {"metrics", tr("142–196 tok/s code/math · 142–153 tok/s @ 64K · 1.20–1.29K prefill · 12.1 s load")},
-                {"notes", tr("Best zero-loss speed & accuracy: DFlash 2 block-8 with lossless Block Verification, cp.async fused TC NVFP4, Ada FP8 prefill, bulk post-prefill Bank-A, native vision, PrefixStore, and 128K context.")}
+                {"subtitle", tr("Best balance of speed, quality & thinking for everyday coding and chat")},
+                {"metrics", tr("128K context · High thinking · ~142–196 tok/s")},
+                {"notes", tr("Uses fast DFlash 2 drafting, Q4 KV cache in VRAM, native vision, and prefix caching.")}
             },
             QVariantMap{
                 {"id", "qwen4_instant"},
                 {"shortcut", "2"},
                 {"name", tr("Fast Instant Reply")},
                 {"badge", tr("No Think")},
-                {"subtitle", tr("128K VRAM Q4 KV + NVFP4 + DFlash 2 + effort=off · pres=1.0")},
-                {"metrics", tr("142–196 tok/s code (95% HumanEval) · zero thinking delay · 3,095 cached")},
-                {"notes", tr("Disables default thinking block for instant coding & replies (196 tok/s HumanEval exact; optional MoE-Spec Budget=12 hits 206 tok/s). For multi-step `-O2` decompilation, use Preset 5.")}
+                {"subtitle", tr("Skips reasoning steps for immediate answers and quick coding")},
+                {"metrics", tr("128K context · Thinking off · ~142–196 tok/s")},
+                {"notes", tr("Zero thinking delay; great for quick questions and straightforward completions.")}
             },
             QVariantMap{
                 {"id", "qwen4_quality"},
                 {"shortcut", "3"},
-                {"name", tr("High-Precision FP8 + BF16 KV")},
+                {"name", tr("High Precision")},
                 {"badge", tr("Max Accuracy")},
-                {"subtitle", tr("64K Exact BF16 QSA KV + FP8 Dense + Host-MoE MTP · pres=1.0")},
-                {"metrics", tr("~55–68 tok/s w/ MTP · zero KV quantization drift · 64K context")},
-                {"notes", tr("Lossless BF16 KV on all 10 QSA layers paired with FP8 dense projections, host-MoE MTP, and ThinkGuard loop protection.")}
+                {"subtitle", tr("Exact BF16 memory & FP8 weights for maximum accuracy")},
+                {"metrics", tr("64K context · High thinking · ~55–68 tok/s")},
+                {"notes", tr("Zero KV compression drift; trades context length and speed for exact attention.")}
             },
             QVariantMap{
                 {"id", "qwen4_ultralong"},
                 {"shortcut", "4"},
-                {"name", tr("Ultra-Long 256K BasinQSA")},
+                {"name", tr("Ultra-Long Context")},
                 {"badge", "256K+"},
-                {"subtitle", tr("256K Host-Backed QSA KV + NVFP4 Dense + Host-MoE MTP · pres=1.0")},
-                {"metrics", tr("256K–1M context on 8 GB VRAM · ~3,300+ cached experts · MTP+Lookup")},
-                {"notes", tr("Moves cold QSA KV into pinned RAM for 256K–1M sessions with host-MoE MTP and ThinkGuard loop protection.")}
+                {"subtitle", tr("Spills cold memory to system RAM for huge repos & documents")},
+                {"metrics", tr("256K context · BasinQSA on · High thinking")},
+                {"notes", tr("Keeps long 256K–1M sessions fitting inside 8 GB VRAM.")}
             },
             QVariantMap{
                 {"id", "qwen4_decompile"},
                 {"shortcut", "5"},
-                {"name", tr("Decompile & Code Understanding")},
+                {"name", tr("Decompile & Reverse Engineering")},
                 {"badge", tr("RE / Code")},
-                {"subtitle", tr("128K Q4 KV + NVFP4 + MTP · effort=low · think≤2048 · pres=1.0 · max_out=16K")},
-                {"metrics", tr("~78–85 tok/s · 4/5 DecompileBench (100% T1–T4 -O0/-O2) · zero loops")},
-                {"notes", tr("Benchmarked best setup for binary decompilation & code analysis in pi (pair with ghidra-decomp + fast-decompile skill): low effort + 2048-tok ThinkGuard + presence_penalty=1.0 + 16K cap.")}
+                {"subtitle", tr("Tuned for Ghidra & binary analysis without runaway thinking loops")},
+                {"metrics", tr("128K context · Low thinking (≤2K) · 16K max reply")},
+                {"notes", tr("Caps thinking at 2048 tokens with anti-loop penalty for reliable -O2 decompilation.")}
             }
         };
     }
@@ -398,41 +529,52 @@ QVariantList Backend::presets() const {
             {"shortcut", "1"},
             {"name", tr("Daily Driver")},
             {"badge", tr("Recommended")},
-            {"subtitle", tr("128K BasinKV + WHT-INT4 Local SWA")},
-            {"metrics", tr("~91 tok/s @ 62K · 20/48 VRAM banks · 1.06 GiB host KV")},
-            {"notes", tr("Best speed at every context length with virtually lossless quality.")}
+            {"subtitle", tr("Fastest everyday setup with smart memory compression")},
+            {"metrics", tr("128K context · BasinKV · ~91 tok/s")},
+            {"notes", tr("Best balance of speed, VRAM usage, and quality for normal sessions.")}
         },
         QVariantMap{
             {"id", "long_session"},
             {"shortcut", "2"},
-            {"name", tr("Long-Session / Big-Repo")},
+            {"name", tr("Long Session / Big Repo")},
             {"badge", "256K"},
-            {"subtitle", tr("256K BasinKV + WHT-INT4 Local SWA")},
-            {"metrics", tr("64.8 tok/s @ 198K · 20/48 VRAM banks · 2.13 GiB host KV")},
-            {"notes", tr("Doubles context to 256K on 8 GB VRAM with flat decode speed.")}
+            {"subtitle", tr("Doubles context to 256K while staying inside 8 GB VRAM")},
+            {"metrics", tr("256K context · BasinKV · ~65 tok/s @ 198K")},
+            {"notes", tr("Ideal for very long chats or feeding large codebases.")}
         },
         QVariantMap{
             {"id", "dense"},
             {"shortcut", "3"},
-            {"name", tr("Strictly Dense Global KV")},
-            {"badge", tr("Zero Sparsity")},
-            {"subtitle", tr("128K WHT-INT4 Global + WHT-INT4 Local SWA")},
-            {"metrics", tr("~82 tok/s · 18/48 VRAM banks · 66.4 s cold 62K prefill")},
-            {"notes", tr("Zero sparsity and fastest cold prefill; 2x lower NLL drift than plain Q4.")}
+            {"name", tr("Dense Memory (No Sparsity)")},
+            {"badge", tr("Dense KV")},
+            {"subtitle", tr("Keeps full dense KV cache in VRAM with fastest cold prompt load")},
+            {"metrics", tr("128K context · Dense WHT-Q4 · ~82 tok/s")},
+            {"notes", tr("Turns off BasinKV sparsity; fastest initial prompt processing.")}
         },
         QVariantMap{
             {"id", "zero_loss"},
             {"shortcut", "4"},
-            {"name", tr("Zero-Loss Local SWA")},
+            {"name", tr("Exact Local Attention")},
             {"badge", "BF16 SWA"},
-            {"subtitle", tr("128K BasinKV + Exact BF16 Local SWA")},
-            {"metrics", tr("88.0 tok/s @ 62K · +0.00017 NLL · 64 Bank-B slots")},
-            {"notes", tr("BasinKV's 20/48 VRAM banks paired with exact BF16 on all 40 SWA visits.")}
+            {"subtitle", tr("BasinKV paired with uncompressed BF16 short-range memory")},
+            {"metrics", tr("128K context · BasinKV + BF16 SWA · ~88 tok/s")},
+            {"notes", tr("Zero compression on local sliding-window attention layers.")}
         }
     };
 }
 
 QString Backend::activePreset() const {
+    // Check saved custom user presets first (exact full-config match for the active engine).
+    const QString eng = isQwen4() ? "squid-qwen4" : "squid5090";
+    for (const UserPreset &up : m_userPresets) {
+        if (up.engine != eng)
+            continue;
+        SquidConfig cmp = parseEnv(up.envText);
+        cmp.model = m_cfg.model;
+        if (cmp == m_cfg)
+            return up.id;
+    }
+
     if (isQwen4()) {
         if (m_cfg.qwen4VramLayers != 0 || !m_cfg.qwen4Ple
             || m_cfg.qwen4Mtp != 1 || m_cfg.qwen4MtpVocab != 98304
@@ -473,6 +615,285 @@ QString Backend::activePreset() const {
         return "zero_loss";
 
     return "custom";
+}
+
+QVariantList Backend::userPresets() const {
+    const QString eng = isQwen4() ? "squid-qwen4" : "squid5090";
+    QVariantList list;
+    for (const UserPreset &up : m_userPresets) {
+        if (up.engine != eng)
+            continue;
+        list.append(QVariantMap{
+            {"id", up.id},
+            {"name", up.name},
+            {"summary", up.summary}
+        });
+    }
+    return list;
+}
+
+bool Backend::saveUserPreset(const QString &name) {
+    const QString clean = name.trimmed();
+    if (clean.isEmpty())
+        return false;
+    const QString eng = isQwen4() ? "squid-qwen4" : "squid5090";
+    QStringList sumParts;
+    sumParts << QString("%1K ctx").arg(m_cfg.ctx / 1024);
+    if (isQwen4()) {
+        sumParts << QString("think:%1").arg(m_cfg.qwen4Effort);
+        const QString d = effectiveQwen4Drafter();
+        if (d == "dflash2") sumParts << "DFlash 2";
+        else if (d == "mtp") sumParts << QString("MTP k=%1").arg(m_cfg.qwen4Mtp);
+        if (m_cfg.qwen4PiLora) sumParts << "Pi LoRA";
+        if (m_cfg.qwen4Loop4hc) sumParts << QString("Loop4-HC T=%1").arg(m_cfg.qwen4Loop4hcPasses);
+        if (!m_cfg.qwen4PrefixDir.isEmpty()) sumParts << "SSD cache";
+    } else {
+        sumParts << (m_cfg.basin ? "BasinKV" : QString("Dense %1").arg(m_cfg.kv));
+        sumParts << (m_cfg.fast ? "Hybrid" : "GPU-Only");
+    }
+    const QString summary = sumParts.join(" · ");
+    const QString envText = serializeEnv(m_cfg);
+
+    // Replace existing preset with the same name & engine, or append a new one.
+    bool updated = false;
+    for (UserPreset &up : m_userPresets) {
+        if (up.engine == eng && up.name.compare(clean, Qt::CaseInsensitive) == 0) {
+            up.name = clean;
+            up.envText = envText;
+            up.summary = summary;
+            updated = true;
+            break;
+        }
+    }
+    if (!updated) {
+        QString slug = clean.toLower();
+        slug.replace(QRegularExpression("[^a-z0-9]+"), "_");
+        slug = slug.trimmed();
+        if (slug.isEmpty()) slug = "preset";
+        QString id = "user_" + slug;
+        int suffix = 2;
+        while (std::any_of(m_userPresets.cbegin(), m_userPresets.cend(),
+                           [&](const UserPreset &u) { return u.id == id; })) {
+            id = QString("user_%1_%2").arg(slug).arg(suffix++);
+        }
+        m_userPresets.append(UserPreset{id, clean, eng, envText, summary});
+    }
+
+    if (!saveUserPresetsToDisk())
+        return false;
+    emit userPresetsChanged();
+    emit configChanged();
+    setStatus(tr("Saved custom preset \"%1\"").arg(clean));
+    return true;
+}
+
+bool Backend::deleteUserPreset(const QString &presetId) {
+    for (int i = 0; i < m_userPresets.size(); ++i) {
+        if (m_userPresets[i].id == presetId) {
+            const QString removedName = m_userPresets[i].name;
+            m_userPresets.removeAt(i);
+            if (!saveUserPresetsToDisk())
+                return false;
+            emit userPresetsChanged();
+            emit configChanged();
+            setStatus(tr("Deleted custom preset \"%1\"").arg(removedName));
+            return true;
+        }
+    }
+    return false;
+}
+
+void Backend::loadUserPresets() {
+    m_userPresets.clear();
+    QFile f(m_userPresetsPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray())
+        return;
+    for (const QJsonValue &val : doc.array()) {
+        const QJsonObject o = val.toObject();
+        const QString id = o.value("id").toString();
+        const QString name = o.value("name").toString();
+        const QString eng = o.value("engine").toString();
+        const QString envText = o.value("env").toString();
+        const QString summary = o.value("summary").toString();
+        if (!id.isEmpty() && !name.isEmpty() && !envText.isEmpty())
+            m_userPresets.append(UserPreset{id, name, eng, envText, summary});
+    }
+    emit userPresetsChanged();
+}
+
+bool Backend::saveUserPresetsToDisk() {
+    const QFileInfo fi(m_userPresetsPath);
+    QDir().mkpath(fi.absolutePath());
+    QJsonArray arr;
+    for (const UserPreset &up : m_userPresets) {
+        QJsonObject o;
+        o.insert("id", up.id);
+        o.insert("name", up.name);
+        o.insert("engine", up.engine);
+        o.insert("env", up.envText);
+        o.insert("summary", up.summary);
+        arr.append(o);
+    }
+    QSaveFile f(m_userPresetsPath);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        setStatus(tr("Could not write presets: %1").arg(f.errorString()), true);
+        return false;
+    }
+    const QByteArray data = QJsonDocument(arr).toJson(QJsonDocument::Indented);
+    if (f.write(data) != data.size() || !f.commit()) {
+        setStatus(tr("Failed to save presets: %1").arg(f.errorString()), true);
+        return false;
+    }
+    return true;
+}
+
+bool Backend::needsRestart() const {
+    return !restartReason().isEmpty();
+}
+
+QString Backend::restartReason() const {
+    if (m_serverState != "running" && m_serverState != "starting")
+        return {};
+    QStringList diffs;
+    if (m_hasLaunchedSnapshot) {
+        if (m_cfg == m_launchedCfg)
+            return {};
+        if (m_cfg.model != m_launchedCfg.model) diffs << tr("Model");
+        if (m_cfg.ctx != m_launchedCfg.ctx) diffs << tr("Context");
+        if (m_cfg.maxOut != m_launchedCfg.maxOut) diffs << tr("Max Reply");
+        if (m_cfg.port != m_launchedCfg.port) diffs << tr("Port");
+        if (m_cfg.vision != m_launchedCfg.vision || m_cfg.imageMaxTokens != m_launchedCfg.imageMaxTokens) diffs << tr("Vision");
+        if (isQwen4()) {
+            if (m_cfg.qwen4Effort != m_launchedCfg.qwen4Effort || m_cfg.qwen4MaxThinkTokens != m_launchedCfg.qwen4MaxThinkTokens)
+                diffs << tr("Thinking");
+            if (m_cfg.qwen4Dflash2 != m_launchedCfg.qwen4Dflash2 || m_cfg.qwen4Dflash2Mode != m_launchedCfg.qwen4Dflash2Mode
+                || m_cfg.qwen4Mtp != m_launchedCfg.qwen4Mtp || m_cfg.qwen4Lookup != m_launchedCfg.qwen4Lookup)
+                diffs << tr("Speed Accelerator");
+            if (m_cfg.qwen4Basin != m_launchedCfg.qwen4Basin || m_cfg.qwen4Kv != m_launchedCfg.qwen4Kv
+                || m_cfg.qwen4Mode != m_launchedCfg.qwen4Mode)
+                diffs << tr("KV/Precision");
+            if (m_cfg.qwen4Loop4hc != m_launchedCfg.qwen4Loop4hc || m_cfg.qwen4Loop4hcPasses != m_launchedCfg.qwen4Loop4hcPasses
+                || m_cfg.qwen4Loop4hcSplit != m_launchedCfg.qwen4Loop4hcSplit
+                || m_cfg.qwen4Loop4hcMtpAdapter != m_launchedCfg.qwen4Loop4hcMtpAdapter)
+                diffs << "Loop4-HC";
+            if (m_cfg.qwen4PiLora != m_launchedCfg.qwen4PiLora) diffs << "Pi LoRA";
+            if (m_cfg.qwen4PrefixDir != m_launchedCfg.qwen4PrefixDir || m_cfg.qwen4PrefixRamMb != m_launchedCfg.qwen4PrefixRamMb)
+                diffs << tr("Prefix Cache");
+        } else {
+            if (m_cfg.basin != m_launchedCfg.basin || m_cfg.kv != m_launchedCfg.kv || m_cfg.localKv != m_launchedCfg.localKv)
+                diffs << tr("KV Cache");
+            if (m_cfg.fast != m_launchedCfg.fast || m_cfg.mtp != m_launchedCfg.mtp)
+                diffs << tr("Performance");
+            if (m_cfg.uncensor != m_launchedCfg.uncensor) diffs << tr("Uncensor");
+        }
+        if (diffs.isEmpty())
+            diffs << tr("Advanced settings");
+        return diffs.join(", ");
+    }
+
+    if (m_liveTelemetry.valid) {
+        if (m_liveTelemetry.isQwen4 != isQwen4())
+            diffs << tr("Model engine");
+        if (m_liveTelemetry.ctx > 0 && m_liveTelemetry.ctx != m_cfg.ctx)
+            diffs << tr("Context");
+        if (m_liveTelemetry.isQwen4 && isQwen4()) {
+            if (!m_liveTelemetry.mode.isEmpty() && m_liveTelemetry.mode != m_cfg.qwen4Mode)
+                diffs << tr("Weight precision");
+            if (!m_liveTelemetry.kv.isEmpty()) {
+                const bool runningBasin = m_liveTelemetry.kv.contains("basin", Qt::CaseInsensitive);
+                if (runningBasin != m_cfg.qwen4Basin)
+                    diffs << "BasinQSA";
+                else if (!runningBasin && !m_liveTelemetry.kv.startsWith(m_cfg.qwen4Kv, Qt::CaseInsensitive))
+                    diffs << tr("KV precision");
+            }
+            if (!m_liveTelemetry.drafter.isEmpty() && m_liveTelemetry.drafter != effectiveQwen4Drafter())
+                diffs << tr("Speed Accelerator");
+            if (m_liveTelemetry.loop4hc != m_cfg.qwen4Loop4hc)
+                diffs << "Loop4-HC";
+            if (m_liveTelemetry.visionKnown && m_liveTelemetry.vision != m_cfg.vision)
+                diffs << tr("Vision");
+        } else if (!m_liveTelemetry.isQwen4 && !isQwen4()) {
+            if (m_liveTelemetry.basin != m_cfg.basin)
+                diffs << "BasinKV";
+        }
+    }
+    return diffs.join(", ");
+}
+
+Backend::VramEstimate Backend::estimateVramFit() const {
+    constexpr double usableMib = 7730.0; // ~7,857 MiB RTX 4060 minus ~126 MiB safety floor
+    if (isQwen4()) {
+        double fixedMib = 900.0; // GDN state + activations + CUDA context
+        if (m_cfg.qwen4Mode == "nvfp4") fixedMib += 1362.0;
+        else if (m_cfg.qwen4Mode == "fp8") fixedMib += 2273.0;
+        else fixedMib += 4500.0; // exact BF16
+
+        if (m_cfg.qwen4Basin) {
+            fixedMib += 180.0;
+        } else {
+            const double ctxScale = m_cfg.ctx / 131072.0;
+            if (m_cfg.qwen4Kv == "q4") fixedMib += 680.0 * ctxScale;
+            else if (m_cfg.qwen4Kv == "fp8") fixedMib += 1360.0 * ctxScale;
+            else fixedMib += 2720.0 * ctxScale;
+        }
+
+        const QString drafter = effectiveQwen4Drafter();
+        if (drafter == "dflash2") {
+            if (m_cfg.qwen4Dflash2Mode == "nvfp4") fixedMib += 159.0;
+            else if (m_cfg.qwen4Dflash2Mode == "fp8") fixedMib += 271.0;
+            else fixedMib += 526.0;
+        } else if (drafter == "mtp") {
+            fixedMib += 35.0;
+        }
+
+        if (m_cfg.qwen4Loop4hc && m_hasLoop4hc)
+            fixedMib += (m_cfg.qwen4Loop4hcPasses >= 3 ? 745.0 : 425.0);
+        if (m_cfg.qwen4PiLora && m_hasPiLora)
+            fixedMib += 1.0;
+        if (m_cfg.vision)
+            fixedMib += 120.0;
+
+        const double freeForCache = usableMib - fixedMib;
+        const int estExperts = qMax(0, static_cast<int>(std::round(freeForCache / 1.49)));
+        const QString detail = tr("Estimated fixed VRAM: ~%1 GiB of 8 GB · ~%2 cached experts")
+            .arg(fixedMib / 1024.0, 0, 'f', 2)
+            .arg(estExperts);
+
+        if ((m_cfg.ctx > 131072 && !m_cfg.qwen4Basin) || fixedMib > 7300.0) {
+            return {"oom", tr("Likely OOM on 8 GB"),
+                    tr("%1. Enable BasinQSA, lower context, or switch KV/weights to Q4/NVFP4.").arg(detail)};
+        }
+        if (fixedMib > 5200.0 || estExperts < 1600) {
+            return {"tight", tr("Tight VRAM (~%1 experts)").arg(estExperts),
+                    tr("%1. Fits in 8 GB, with fewer experts cached in VRAM.").arg(detail)};
+        }
+        return {"ok", tr("Fits 8 GB (~%1 experts)").arg(estExperts), detail};
+    }
+
+    // Squid5090 (2-Mini) on 8 GB VRAM
+    if (m_cfg.ctx > 131072 && !m_cfg.basin) {
+        return {"oom", tr("Likely OOM on 8 GB"),
+                tr("256K context exceeds 8 GB VRAM without BasinKV. Enable BasinKV to fit.")};
+    }
+    if (!m_cfg.basin && (m_cfg.kv == "bf16" || (m_cfg.kv == "fp8" && m_cfg.ctx > 65536))) {
+        return {"tight", tr("Tight VRAM (Dense %1)").arg(m_cfg.kv),
+                tr("High-precision dense KV uses more VRAM and leaves fewer expert banks cached.")};
+    }
+    return {"ok",
+            m_cfg.basin ? tr("Fits 8 GB (BasinKV)") : tr("Fits 8 GB (Dense %1)").arg(m_cfg.kv),
+            m_cfg.basin ? tr("BasinKV keeps ~20/48 expert banks in VRAM with plenty of headroom.")
+                        : tr("Dense %1 KV keeps ~18/48 expert banks in VRAM.").arg(m_cfg.kv)};
+}
+
+QString Backend::vramFitLevel() const { return estimateVramFit().level; }
+QString Backend::vramFitLabel() const { return estimateVramFit().label; }
+QString Backend::vramFitDetail() const { return estimateVramFit().detail; }
+
+QString Backend::apiUrl() const {
+    return QString("http://127.0.0.1:%1/v1").arg(m_cfg.port);
 }
 
 int Backend::effectiveN2() const {
@@ -567,22 +988,22 @@ void Backend::refreshModels() {
         const char *engine;
     };
     const KnownModel known[] = {
-        {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Qwen/Qwen4-35B-A3B (RadixArk NVFP4)",
-         "35B-A3B hybrid GDN(30L)+QSA(10L)+NVMe PLE · 142–196 tok/s w/ DFlash 2 BlockVer · 1.2–1.3K FP8 prefill · 12.1 s load", "squid-qwen4"},
-        {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B Uncensored (DealignAI)", "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4",
-         "Hessian-calibrated GPTQ-NVFP4 · #1 community uncensored · 90.0% MMLU-570 · 97.9% HB-240 · official T=1.0, p=0.95, k=20", "squid-qwen4"},
-        {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit/Inkblot-2-mini",
-         "327 BF16/FP32 loop-control/attn/router edits · 6/7 kv_problem_bench · 45% fewer thinking tokens", "squid5090"},
-        {"caveling", "caveling-2-mini-uncensored-squid", "Caveling-2-Mini", "caveman-so/caveling-2-mini",
-         "168 BF16 attention projection edits · ~43% fewer reasoning tokens", "squid5090"},
-        {"caveling-hermes", "caveling-2-mini-hermes-squid", "Caveling-2-Mini + Hermes LoRA", "caveman-so + AtomicChat Hermes LoRA",
-         "Caveling-2-Mini with AtomicChat Hermes Agent Q/K/V/O coding LoRA baked in (scale 0.5)", "squid5090"},
-        {"hermes", "inkling-2-mini-hermes-squid", "Inkling-2-Mini + Hermes LoRA", "thinkingmachines + AtomicChat Hermes LoRA",
-         "Inkling-2-Mini with AtomicChat Hermes Agent Q/K/V/O coding LoRA baked in (scale 0.5 · 34% fewer output tokens)", "squid5090"},
-        {"base", "inkling-2-mini-uncensored-squid", "Inkling-2-Mini Uncensored", "thinkingmachines + AtomicChat",
-         "Base Inkling-2-Mini checkpoint with AtomicChat rank-1 uncensor LoRA", "squid5090"},
-        {"official", "inkling-2-mini-official", "Inkling-2-Mini Official", "thinkingmachines/Inkling-2-Mini",
-         "Unmodified official checkpoint without uncensor projection", "squid5090"}
+        {"qwen4", "qwen4-35b-a3b-squid", "Qwen4-35B-A3B", "Standard · Vision + Coding",
+         "Best all-around model · fast ~142–196 tok/s with DFlash 2", "squid-qwen4"},
+        {"qwen4-obliterated", "qwen4-35b-a3b-obliterated-squid", "Qwen4-35B-A3B Uncensored", "DealignAI · Uncensored",
+         "Uncensored Qwen4-35B-A3B · same speed & features as standard", "squid-qwen4"},
+        {"inkblot", "inkblot-2-mini-uncensored-squid", "Inkblot-2-Mini", "Ex0bit · Loop-Safe",
+         "Best 2-Mini checkpoint · concise thinking & fewer loops", "squid5090"},
+        {"caveling", "caveling-2-mini-uncensored-squid", "Caveling-2-Mini", "caveman-so · Concise",
+         "Shorter reasoning chains (~43% fewer thinking tokens)", "squid5090"},
+        {"caveling-hermes", "caveling-2-mini-hermes-squid", "Caveling-2-Mini + Hermes", "Coding LoRA Baked In",
+         "Caveling-2-Mini tuned for agentic coding workflows", "squid5090"},
+        {"hermes", "inkling-2-mini-hermes-squid", "Inkling-2-Mini + Hermes", "Coding LoRA Baked In",
+         "Inkling-2-Mini tuned for concise agentic coding", "squid5090"},
+        {"base", "inkling-2-mini-uncensored-squid", "Inkling-2-Mini Uncensored", "Base + Uncensor",
+         "Base Inkling-2-Mini with runtime uncensor support", "squid5090"},
+        {"official", "inkling-2-mini-official", "Inkling-2-Mini Official", "Unmodified Stock",
+         "Stock Inkling-2-Mini without uncensor LoRA", "squid5090"}
     };
 
     QVariantList modelList;
@@ -593,6 +1014,11 @@ void Backend::refreshModels() {
         {"label", tr("Auto (match model)")},
         {"path", ""}
     });
+
+    bool hasDflash2 = false;
+    bool hasLoop4hc = false;
+    bool hasLoop4hcMtpAdapter = false;
+    bool hasPiLora = false;
 
     if (!m_remoteHost.isEmpty()) {
         struct RemoteDir {
@@ -614,6 +1040,11 @@ void Backend::refreshModels() {
             "    q=0; [ -e \"$d/qwen4-model.safetensors\" ] && q=1; "
             "    printf 'DIR\\t%s\\t%s\\t%s\\t%s\\n' \"$n\" \"$c\" \"$u\" \"$q\"; "
             "  done; "
+            "  df=0; [ -f \"$M/qwen4-35b-a3b-dflash2/model.safetensors\" ] && df=1; "
+            "  l4=0; ( [ -f \"$M/loop4hc/loop4hc_v30_qwen4_35b_zero_lora_fp32.safetensors\" ] || [ -f \"$M/loop4hc/loop4hc_v30_qwen4_35b_zero_lora_bf16.safetensors\" ] ) && l4=1; "
+            "  l4m=0; [ -f \"$M/loop4hc/loop4hc_mtp_adapter.safetensors\" ] && l4m=1; "
+            "  pl=0; [ -f \"$M/qwen4-pi-lora/adapter_model.safetensors\" ] && pl=1; "
+            "  printf 'ADDONS\\t%s\\t%s\\t%s\\t%s\\n' \"$df\" \"$l4\" \"$l4m\" \"$pl\"; "
             "fi; "
             "for pdir in \"$M\" \"$R\" \"$Q\"; do "
             "  [ -n \"$pdir\" ] && [ -d \"$pdir\" ] || continue; "
@@ -631,6 +1062,11 @@ void Backend::refreshModels() {
                 const auto cols = line.split('\t');
                 if (cols.size() == 5 && cols[0] == "DIR") {
                     remoteDirs.insert(cols[1], RemoteDir{cols[2] == "1", cols[3] == "1", cols[4] == "1"});
+                } else if (cols.size() == 5 && cols[0] == "ADDONS") {
+                    hasDflash2 = (cols[1] == "1");
+                    hasLoop4hc = (cols[2] == "1");
+                    hasLoop4hcMtpAdapter = (cols[3] == "1");
+                    hasPiLora = (cols[4] == "1");
                 } else if (cols.size() == 3 && cols[0] == "PRIOR") {
                     remotePriors.append({cols[1], cols[2]});
                 }
@@ -656,8 +1092,16 @@ void Backend::refreshModels() {
             });
         }
 
+        // Skip raw unpacked HF source dirs, LoRA/sidecar/drafter folders (not standalone checkpoints).
+        auto isNonCheckpointDir = [](const QString &name) {
+            return name.endsWith("-hf")
+                || name == "qwen4-35b-a3b-dflash2"
+                || name == "loop4hc"
+                || name == "qwen4-pi-lora"
+                || name == "hermes-agent-lora";
+        };
         for (auto it = remoteDirs.cbegin(); it != remoteDirs.cend(); ++it) {
-            if (seenDirs.contains(it.key()) || (!it.value().hasConfig && !it.value().isQwen4))
+            if (seenDirs.contains(it.key()) || isNonCheckpointDir(it.key()) || (!it.value().hasConfig && !it.value().isQwen4))
                 continue;
             const QString full = m_modelsDir + "/" + it.key();
             modelList.append(QVariantMap{
@@ -699,6 +1143,12 @@ void Backend::refreshModels() {
             });
         }
 
+        hasDflash2 = QFileInfo::exists(m_modelsDir + "/qwen4-35b-a3b-dflash2/model.safetensors");
+        hasLoop4hc = QFileInfo::exists(m_modelsDir + "/loop4hc/loop4hc_v30_qwen4_35b_zero_lora_fp32.safetensors")
+                  || QFileInfo::exists(m_modelsDir + "/loop4hc/loop4hc_v30_qwen4_35b_zero_lora_bf16.safetensors");
+        hasLoop4hcMtpAdapter = QFileInfo::exists(m_modelsDir + "/loop4hc/loop4hc_mtp_adapter.safetensors");
+        hasPiLora = QFileInfo::exists(m_modelsDir + "/qwen4-pi-lora/adapter_model.safetensors");
+
         // Discover any additional checkpoint directories dropped into ~/Work/models.
         QDir dir(m_modelsDir);
         if (dir.exists()) {
@@ -706,8 +1156,12 @@ void Backend::refreshModels() {
             for (const auto &fi : entries) {
                 if (seenDirs.contains(fi.fileName()))
                     continue;
-                // Skip raw unpacked HF source dir when packed squid dir exists.
-                if (fi.fileName().endsWith("-hf"))
+                // Skip raw unpacked HF source dirs and add-on/drafter/LoRA folders.
+                if (fi.fileName().endsWith("-hf")
+                    || fi.fileName() == "qwen4-35b-a3b-dflash2"
+                    || fi.fileName() == "loop4hc"
+                    || fi.fileName() == "qwen4-pi-lora"
+                    || fi.fileName() == "hermes-agent-lora")
                     continue;
                 const bool isQ4 = QFileInfo::exists(fi.absoluteFilePath() + "/qwen4-model.safetensors");
                 const bool hasCfg = QFileInfo::exists(fi.absoluteFilePath() + "/config.json");
@@ -761,7 +1215,73 @@ void Backend::refreshModels() {
     }
 
     m_models = modelList;
+
+    // Group known checkpoints into two clean top-level model families (Qwen4 & Inkling)
+    // with selectable variants, while keeping any extra custom folders as standalone entries.
+    auto shortVariantLabel = [](const QString &id, const QString &fallback) -> QString {
+        if (id == "qwen4") return "Standard";
+        if (id == "qwen4-obliterated") return "Uncensored";
+        if (id == "inkblot") return "Inkblot";
+        if (id == "caveling") return "Caveling";
+        if (id == "caveling-hermes") return "Caveling + Hermes";
+        if (id == "hermes") return "Hermes";
+        if (id == "base") return "Uncensored";
+        if (id == "official") return "Official";
+        return fallback;
+    };
+
+    QVariantList qwen4Variants;
+    QVariantList inklingVariants;
+    QVariantList customFamilies;
+
+    for (const QVariant &v : m_models) {
+        QVariantMap m = v.toMap();
+        const QString id = m.value("id").toString();
+        m.insert("shortLabel", shortVariantLabel(id, m.value("label").toString()));
+        if (id == "qwen4" || id == "qwen4-obliterated") {
+            qwen4Variants.append(m);
+        } else if (id == "inkblot" || id == "caveling" || id == "caveling-hermes"
+                   || id == "hermes" || id == "base" || id == "official") {
+            inklingVariants.append(m);
+        } else {
+            customFamilies.append(QVariantMap{
+                {"id", id},
+                {"name", m.value("label").toString()},
+                {"engine", m.value("engine").toString()},
+                {"tagline", m.value("description").toString()},
+                {"variants", QVariantList{m}}
+            });
+        }
+    }
+
+    QVariantList familyList;
+    if (!qwen4Variants.isEmpty()) {
+        familyList.append(QVariantMap{
+            {"id", "qwen4"},
+            {"name", "Qwen4-35B-A3B"},
+            {"engine", "squid-qwen4"},
+            {"tagline", tr("35B MoE · Best overall · Vision & Coding")},
+            {"variants", qwen4Variants}
+        });
+    }
+    if (!inklingVariants.isEmpty()) {
+        familyList.append(QVariantMap{
+            {"id", "inkling"},
+            {"name", "Inkling-2-Mini"},
+            {"engine", "squid5090"},
+            {"tagline", tr("Compact 2-Mini · Fast & lightweight")},
+            {"variants", inklingVariants}
+        });
+    }
+    for (const QVariant &cf : customFamilies)
+        familyList.append(cf);
+
+    m_modelFamilies = familyList;
     m_priors = priorList;
+    m_hasDflash2 = hasDflash2;
+    m_hasLoop4hc = hasLoop4hc;
+    m_hasLoop4hcMtpAdapter = hasLoop4hcMtpAdapter;
+    m_hasPiLora = hasPiLora;
     emit modelsChanged();
     emit configChanged();
 }
@@ -776,6 +1296,7 @@ void Backend::loadFromDisk() {
             m_cfg = SquidConfig{};
         }
         m_saved = m_cfg;
+        m_lastVariantByFamily.insert(activeModelFamily(), m_cfg.model);
         emit configChanged();
         return;
     }
@@ -787,6 +1308,7 @@ void Backend::loadFromDisk() {
         m_cfg = SquidConfig{};
     }
     m_saved = m_cfg;
+    m_lastVariantByFamily.insert(activeModelFamily(), m_cfg.model);
     emit configChanged();
 }
 
@@ -850,6 +1372,7 @@ QString Backend::serializeEnv(const SquidConfig &cfg) {
     lines << QString(": \"${QWEN4_LOOP4HC_MTP_ADAPTER:=%1}\"").arg(cfg.qwen4Loop4hcMtpAdapter ? "1" : "0");
     lines << QString(": \"${QWEN4_PREFILL_FP8:=%1}\"").arg(cfg.qwen4PrefillFp8 ? "1" : "0");
     lines << QString(": \"${QWEN4_MOE_SPEC_BUDGET:=%1}\"").arg(cfg.qwen4MoeSpecBudget);
+    lines << QString(": \"${QWEN4_PI_LORA:=%1}\"").arg(cfg.qwen4PiLora ? "1" : "0");
     return lines.join('\n') + '\n';
 }
 
@@ -943,6 +1466,7 @@ SquidConfig Backend::parseEnv(const QString &text) {
         else if (key == "QWEN4_LOOP4HC_MTP_ADAPTER") cfg.qwen4Loop4hcMtpAdapter = (val != "0");
         else if (key == "QWEN4_PREFILL_FP8") cfg.qwen4PrefillFp8 = (val != "0");
         else if (key == "QWEN4_MOE_SPEC_BUDGET") { int n = val.toInt(&ok); if (ok && n >= 0 && n <= 64) cfg.qwen4MoeSpecBudget = n; }
+        else if (key == "QWEN4_PI_LORA") cfg.qwen4PiLora = (val != "0");
     }
     return cfg;
 }
@@ -1006,6 +1530,8 @@ QString Backend::commandPreview() const {
             env << "QWEN4_PREFILL_FP8=0";
         if (m_cfg.qwen4MoeSpecBudget > 0)
             env << QString("QWEN4_MOE_SPEC_BUDGET=%1").arg(m_cfg.qwen4MoeSpecBudget);
+        if (m_cfg.qwen4PiLora)
+            env << "QWEN4_PI_LORA=1";
         if (!m_cfg.vision)
             env << "SQUID_VISION=0";
         if (m_cfg.vision && m_cfg.imageMaxTokens != 1600)
@@ -1200,11 +1726,94 @@ void Backend::applyPreset(const QString &presetId) {
         m_cfg.basinCofetch = true;
         m_cfg.dsparkRing = 16384;
     } else {
-        return;
+        bool matchedUser = false;
+        for (const UserPreset &up : m_userPresets) {
+            if (up.id == presetId) {
+                const QString curModel = m_cfg.model;
+                m_cfg = parseEnv(up.envText);
+                m_cfg.model = curModel; // Keep current model variant when applying a preset.
+                matchedUser = true;
+                emit configChanged();
+                setStatus(tr("Selected custom preset: %1").arg(up.name));
+                return;
+            }
+        }
+        if (!matchedUser)
+            return;
     }
 
     emit configChanged();
     setStatus(tr("Selected preset: %1").arg(presetId));
+}
+
+void Backend::selectModelFamily(const QString &familyId) {
+    if (activeModelFamily() == familyId)
+        return;
+    for (const QVariant &f : m_modelFamilies) {
+        const QVariantMap fm = f.toMap();
+        if (fm.value("id").toString() != familyId)
+            continue;
+        const QVariantList variants = fm.value("variants").toList();
+        if (variants.isEmpty())
+            return;
+        const QString remembered = m_lastVariantByFamily.value(familyId);
+        if (!remembered.isEmpty()) {
+            for (const QVariant &v : variants) {
+                if (v.toMap().value("id").toString() == remembered) {
+                    setModel(remembered);
+                    return;
+                }
+            }
+        }
+        setModel(variants.first().toMap().value("id").toString());
+        return;
+    }
+}
+
+void Backend::selectQwen4Drafter(const QString &drafter) {
+    if (drafter == "dflash2") {
+        if (!m_hasDflash2)
+            return;
+        m_cfg.qwen4Dflash2 = true;
+        if (m_cfg.qwen4Loop4hc)
+            m_cfg.qwen4Loop4hc = false;
+    } else if (drafter == "mtp") {
+        m_cfg.qwen4Dflash2 = false;
+        if (m_cfg.qwen4Mtp <= 0)
+            m_cfg.qwen4Mtp = 2;
+    } else if (drafter == "off") {
+        m_cfg.qwen4Dflash2 = false;
+        m_cfg.qwen4Mtp = 0;
+    } else {
+        return;
+    }
+    emit configChanged();
+}
+
+void Backend::applyQuickFix(const QString &fixId) {
+    if (fixId == "enable_qwen4_basin") {
+        m_cfg.qwen4Basin = true;
+    } else if (fixId == "qwen4_kv_q4") {
+        m_cfg.qwen4Kv = "q4";
+    } else if (fixId == "disable_loop4hc") {
+        m_cfg.qwen4Loop4hc = false;
+    } else if (fixId == "use_qwen4_mtp") {
+        m_cfg.qwen4Dflash2 = false;
+        if (m_cfg.qwen4Mtp <= 0)
+            m_cfg.qwen4Mtp = 1;
+    } else if (fixId == "disable_pi_lora") {
+        m_cfg.qwen4PiLora = false;
+    } else if (fixId == "enable_basin") {
+        m_cfg.basin = true;
+    } else if (fixId == "local_kv_wht_q4") {
+        m_cfg.localKv = "wht_q4";
+    } else if (fixId == "disable_mtp") {
+        m_cfg.mtp = 0;
+    } else {
+        return;
+    }
+    emit configChanged();
+    setStatus(tr("Applied recommended fix"));
 }
 
 void Backend::resetDefaults() {
@@ -1314,6 +1923,9 @@ void Backend::applyAndRestart() {
     }
 
     const QString engName = isQwen4() ? "squid-qwen4" : "squid5090";
+    m_launchedCfg = m_cfg;
+    m_hasLaunchedSnapshot = true;
+    emit configChanged();
     m_actionRunning = true;
     if (!m_remoteHost.isEmpty()) {
         m_actionKind = ActionKind::Restart;
@@ -1350,6 +1962,9 @@ void Backend::applyAndRestart() {
 }
 
 void Backend::launchEnsureProcess() {
+    m_launchedCfg = m_cfg;
+    m_hasLaunchedSnapshot = true;
+    emit configChanged();
     m_serverState = "starting";
     emit serverChanged();
     const QString engName = isQwen4() ? "squid-qwen4" : "squid5090";
@@ -1420,8 +2035,40 @@ void Backend::probeHealth() {
         if (next != m_serverState) {
             m_serverState = next;
             emit serverChanged();
+            emit configChanged();
         }
     });
+}
+
+QString Backend::formatLogAsHtml(const QString &plain) {
+    if (plain.isEmpty())
+        return {};
+    const auto lines = plain.split('\n');
+    QString out;
+    out.reserve(plain.size() + lines.size() * 48);
+    out += "<pre style=\"margin:0; white-space:pre-wrap; font-family:monospace;\">";
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString &line = lines[i];
+        const QString esc = line.toHtmlEscaped();
+        const QString low = line.toLower();
+        QString color = "#cfd4df";
+        if (low.contains("error") || low.contains("failed") || low.contains("fatal")
+            || low.contains("oom") || low.contains("out of memory") || low.contains("traceback")) {
+            color = "#ff8080";
+        } else if (low.contains("warning") || low.contains("warn:")) {
+            color = "#f5be67";
+        } else if (line.contains("[req]")) {
+            color = "#7ee0b4";
+        } else if (line.contains("[engine]") || line.contains("[weights]") || line.contains("[dflash2]")
+                   || line.contains("[loop4hc]") || line.contains("[dcache]") || line.contains("[prefix-store]")) {
+            color = "#8cc4ff";
+        }
+        out += QString("<span style=\"color:%1;\">%2</span>").arg(color, esc);
+        if (i + 1 < lines.size())
+            out += "\n";
+    }
+    out += "</pre>";
+    return out;
 }
 
 void Backend::updateLogTail() {
@@ -1429,8 +2076,14 @@ void Backend::updateLogTail() {
     if (!file.open(QIODevice::ReadOnly)) {
         if (!m_serverLog.isEmpty()) {
             m_serverLog.clear();
+            m_serverLogHtml.clear();
             m_runningSummary.clear();
+            m_liveFreeVram.clear();
+            m_liveCachedExperts.clear();
+            m_liveLastDecodeTps.clear();
+            m_liveTelemetry = LiveTelemetry{};
             emit serverChanged();
+            emit configChanged();
         }
         return;
     }
@@ -1464,10 +2117,12 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
     static const QRegularExpression q4ModeRe(R"(\[weights\] Qwen4-35B-A3B loaded mode=(\S+))");
     static const QRegularExpression q4MtpRe(R"(\[weights\] Qwen4-35B-A3B loaded .*\|\s*MTP=(\S+))");
     static const QRegularExpression q4Df2Re(R"(\[dflash2\] Loaded block-8 draft mode=(\S+))");
+    static const QRegularExpression q4LoopRe(R"(\[loop4hc\] Loaded sidecar)");
     static const QRegularExpression q4CacheRe(R"(\[dcache\] Qwen4 decode cache:\s*(\d+) host experts cached)");
     static const QRegularExpression q4PrefixRe(R"(\[prefix-store\] Enabled:.*RAM cap=(\d+) MiB\s*\|\s*disk=(\S+))");
     static const QRegularExpression q4VisOnRe(R"(\[vision\] Qwen4 vision on:\s*up to (\d+) tokens/image)");
     static const QRegularExpression q4VisOffRe(R"(\[vision\] disabled by SQUID_VISION=0)");
+    static const QRegularExpression reqTpsRe(R"(\[req\].*decode=[\d.]+ms \(([\d.]+ tok/s)\))");
     static const QRegularExpression banksRe(R"(\[weights\] Experts:\s*(\d+/\d+ banks in VRAM))");
     static const QRegularExpression freeRe(R"(\[mem\] VRAM free after init:\s*(\d+ MiB))");
     static const QRegularExpression localRe(R"(\[kv\] sliding-window visits:\s*(\S+))");
@@ -1482,51 +2137,103 @@ void Backend::applyLogAndTelemetry(const QString &headText, const QString &text)
         return last;
     };
 
+    LiveTelemetry lt;
+    QString liveFree;
+    QString liveCache;
+    QString liveTps;
+    if (auto rm = lastMatch(reqTpsRe); rm.hasMatch())
+        liveTps = rm.captured(1);
+
     if (auto q4m = lastMatch(q4InitRe); q4m.hasMatch()) {
+        lt.valid = true;
+        lt.isQwen4 = true;
+        lt.ctx = q4m.captured(1).toInt();
+        lt.kv = q4m.captured(2).trimmed();
+        liveFree = q4m.captured(3);
         parts << "Qwen4-35B-A3B";
-        parts << QString("%1K ctx").arg(q4m.captured(1).toInt() / 1024);
-        parts << QString("kv=%1").arg(q4m.captured(2).trimmed());
-        if (auto mm = lastMatch(q4ModeRe); mm.hasMatch())
-            parts << QString("mode=%1").arg(mm.captured(1));
-        if (auto cm = lastMatch(q4CacheRe); cm.hasMatch())
+        parts << QString("%1K ctx").arg(lt.ctx / 1024);
+        parts << QString("kv=%1").arg(lt.kv);
+        if (auto mm = lastMatch(q4ModeRe); mm.hasMatch()) {
+            lt.mode = mm.captured(1);
+            parts << QString("mode=%1").arg(lt.mode);
+        }
+        if (auto cm = lastMatch(q4CacheRe); cm.hasMatch()) {
+            liveCache = cm.captured(1) + " experts";
             parts << QString("%1 cached").arg(cm.captured(1));
-        if (auto df2m = lastMatch(q4Df2Re); df2m.hasMatch())
+        }
+        if (auto df2m = lastMatch(q4Df2Re); df2m.hasMatch()) {
+            lt.drafter = "dflash2";
             parts << QString("DFlash2(%1)").arg(df2m.captured(1));
-        else if (auto mtpm = lastMatch(q4MtpRe); mtpm.hasMatch() && mtpm.captured(1) != "off")
+        } else if (auto mtpm = lastMatch(q4MtpRe); mtpm.hasMatch() && mtpm.captured(1) != "off") {
+            lt.drafter = "mtp";
             parts << QString("MTP=%1").arg(mtpm.captured(1));
+        } else {
+            lt.drafter = "off";
+        }
+        lt.loop4hc = lastMatch(q4LoopRe).hasMatch();
         if (auto pm = lastMatch(q4PrefixRe); pm.hasMatch()) {
             const QString disk = pm.captured(2);
             parts << (disk == "off"
                 ? QString("prefix=%1M").arg(pm.captured(1))
                 : QString("prefix=%1M+disk").arg(pm.captured(1)));
         }
-        if (auto vm = lastMatch(q4VisOnRe); vm.hasMatch())
+        if (auto vm = lastMatch(q4VisOnRe); vm.hasMatch()) {
+            lt.visionKnown = true;
+            lt.vision = true;
             parts << QString("vision≤%1").arg(vm.captured(1));
-        else if (lastMatch(q4VisOffRe).hasMatch())
+        } else if (lastMatch(q4VisOffRe).hasMatch()) {
+            lt.visionKnown = true;
+            lt.vision = false;
             parts << "vision=off";
-        parts << QString("%1 free").arg(q4m.captured(3));
+        }
+        parts << QString("%1 free").arg(liveFree);
     } else {
         if (auto m = lastMatch(ctxRe); m.hasMatch()) {
-            const int c = m.captured(1).toInt();
-            parts << QString("%1K ctx").arg(c / 1024);
-            if (lastMatch(basinRe).hasMatch())
+            lt.valid = true;
+            lt.isQwen4 = false;
+            lt.ctx = m.captured(1).toInt();
+            lt.basin = lastMatch(basinRe).hasMatch();
+            lt.kv = m.captured(2);
+            parts << QString("%1K ctx").arg(lt.ctx / 1024);
+            if (lt.basin)
                 parts << "BasinKV";
             else
-                parts << QString("dense %1").arg(m.captured(2));
+                parts << QString("dense %1").arg(lt.kv);
         }
         if (auto m = lastMatch(localRe); m.hasMatch())
             parts << QString("SWA %1").arg(m.captured(1));
-        if (auto m = lastMatch(banksRe); m.hasMatch())
-            parts << m.captured(1);
-        if (auto m = lastMatch(freeRe); m.hasMatch())
-            parts << QString("%1 free").arg(m.captured(1));
+        if (auto m = lastMatch(banksRe); m.hasMatch()) {
+            liveCache = m.captured(1);
+            parts << liveCache;
+        }
+        if (auto m = lastMatch(freeRe); m.hasMatch()) {
+            liveFree = m.captured(1);
+            parts << QString("%1 free").arg(liveFree);
+        }
     }
 
     const QString summary = parts.join(" · ");
-    if (text != m_serverLog || summary != m_runningSummary) {
-        m_serverLog = text;
+    const bool telemetryChanged = (lt.valid != m_liveTelemetry.valid
+        || lt.isQwen4 != m_liveTelemetry.isQwen4 || lt.ctx != m_liveTelemetry.ctx
+        || lt.kv != m_liveTelemetry.kv || lt.mode != m_liveTelemetry.mode
+        || lt.basin != m_liveTelemetry.basin || lt.drafter != m_liveTelemetry.drafter
+        || lt.loop4hc != m_liveTelemetry.loop4hc || lt.visionKnown != m_liveTelemetry.visionKnown
+        || lt.vision != m_liveTelemetry.vision);
+    if (text != m_serverLog || summary != m_runningSummary
+        || liveFree != m_liveFreeVram || liveCache != m_liveCachedExperts || liveTps != m_liveLastDecodeTps
+        || telemetryChanged) {
+        if (text != m_serverLog) {
+            m_serverLog = text;
+            m_serverLogHtml = formatLogAsHtml(text);
+        }
         m_runningSummary = summary;
+        m_liveFreeVram = liveFree;
+        m_liveCachedExperts = liveCache;
+        m_liveLastDecodeTps = liveTps;
+        m_liveTelemetry = lt;
         emit serverChanged();
+        if (telemetryChanged)
+            emit configChanged();
     }
 }
 
@@ -1535,6 +2242,118 @@ void Backend::copyCommand() {
         cb->setText(commandPreview());
         setStatus(tr("Copied launch command to clipboard"));
     }
+}
+
+void Backend::copyApiUrl() {
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setText(apiUrl());
+        setStatus(tr("Copied %1 to clipboard").arg(apiUrl()));
+    }
+}
+
+void Backend::copyServerLog() {
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setText(m_serverLog);
+        setStatus(tr("Copied server log to clipboard"));
+    }
+}
+
+void Backend::testConnection() {
+    if (m_testingConnection)
+        return;
+    m_testingConnection = true;
+    m_testResult = tr("Testing…");
+    m_testResultOk = false;
+    emit testChanged();
+
+    const QByteArray body = QJsonDocument(QJsonObject{
+        {"model", m_cfg.model},
+        {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", "Reply with OK."}}}},
+        {"max_tokens", 8},
+        {"temperature", 0.0},
+        {"enable_thinking", false},
+        {"stream", false}
+    }).toJson(QJsonDocument::Compact);
+
+    if (!m_remoteHost.isEmpty()) {
+        auto *timer = new QElapsedTimer();
+        timer->start();
+        const QString cmd = QString(
+            "curl -sf -m 15 -H 'Content-Type: application/json' -d %1 http://127.0.0.1:%2/v1/chat/completions"
+        ).arg(shSingleQuote(QString::fromUtf8(body))).arg(m_cfg.port);
+        disconnect(&m_testProc, nullptr, this, nullptr);
+        connect(&m_testProc, &QProcess::finished, this, [this, timer](int code, QProcess::ExitStatus st) {
+            const qint64 ms = timer->elapsed();
+            delete timer;
+            m_testingConnection = false;
+            const QByteArray raw = m_testProc.readAllStandardOutput();
+            if (st == QProcess::NormalExit && code == 0) {
+                const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+                const int toks = obj.value("usage").toObject().value("completion_tokens").toInt();
+                m_testResultOk = true;
+                m_testResult = toks > 0
+                    ? tr("OK · %1 ms (%2 tok)").arg(ms).arg(toks)
+                    : tr("OK · %1 ms").arg(ms);
+                setStatus(tr("API test succeeded: %1").arg(m_testResult));
+            } else {
+                m_testResultOk = false;
+                m_testResult = tr("No response on :%1").arg(m_cfg.port);
+                setStatus(tr("API test failed on %1:%2").arg(m_remoteHost).arg(m_cfg.port), true);
+            }
+            emit testChanged();
+            refreshStatus();
+        });
+        m_testProc.start("ssh", sshArgs(cmd));
+        return;
+    }
+
+    QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/v1/chat/completions").arg(m_cfg.port)));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setTransferTimeout(15000);
+    auto *timer = new QElapsedTimer();
+    timer->start();
+    auto *reply = m_net.post(req, body);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, timer] {
+        const qint64 ms = timer->elapsed();
+        delete timer;
+        m_testingConnection = false;
+        const bool ok = (reply->error() == QNetworkReply::NoError);
+        const QByteArray raw = reply->readAll();
+        const QString errStr = reply->errorString();
+        reply->deleteLater();
+        if (ok) {
+            const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+            const int toks = obj.value("usage").toObject().value("completion_tokens").toInt();
+            m_testResultOk = true;
+            m_testResult = toks > 0
+                ? tr("OK · %1 ms (%2 tok)").arg(ms).arg(toks)
+                : tr("OK · %1 ms").arg(ms);
+            setStatus(tr("API test succeeded: %1").arg(m_testResult));
+        } else {
+            m_testResultOk = false;
+            m_testResult = tr("Failed (%1)").arg(errStr);
+            setStatus(tr("API test failed: %1").arg(errStr), true);
+        }
+        emit testChanged();
+        refreshStatus();
+    });
+}
+
+QString Backend::localPathFromUrl(const QUrl &url) const {
+    if (url.isLocalFile())
+        return QDir::cleanPath(url.toLocalFile());
+    return url.toString().trimmed();
+}
+
+QUrl Backend::folderUrlForPath(const QString &path) const {
+    QString target = path.trimmed();
+    if (target.startsWith("~/"))
+        target = QDir::homePath() + target.mid(1);
+    if (!target.isEmpty() && QFileInfo::exists(target)) {
+        const QFileInfo fi(target);
+        return QUrl::fromLocalFile(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath());
+    }
+    return QUrl::fromLocalFile(QDir::homePath());
 }
 
 void Backend::setStatus(const QString &msg, bool error) {
@@ -1552,10 +2371,14 @@ void Backend::setModel(const QString &v) {
          && almostEqual(m_cfg.qwen4MinP, 0.08) && m_cfg.qwen4TopK == 0)
         || (almostEqual(m_cfg.qwen4Temp, 0.70) && almostEqual(m_cfg.qwen4TopP, 0.80)
             && almostEqual(m_cfg.qwen4MinP, 0.00) && m_cfg.qwen4TopK == 20);
+    const bool prevQwen4 = isQwen4();
     m_cfg.model = v;
     if (toQwen4 && atLegacyOblitSampling) {
         m_cfg.qwen4Temp = 1.00; m_cfg.qwen4TopP = 0.95; m_cfg.qwen4MinP = 0.00; m_cfg.qwen4TopK = 20;
     }
+    m_lastVariantByFamily.insert(activeModelFamily(), v);
+    if (isQwen4() != prevQwen4)
+        emit userPresetsChanged();
     emit configChanged();
 }
 void Backend::setUncensor(bool v) {
@@ -1856,5 +2679,10 @@ void Backend::setQwen4MoeSpecBudget(int v) {
     v = qBound(0, v, 64);
     if (m_cfg.qwen4MoeSpecBudget == v) return;
     m_cfg.qwen4MoeSpecBudget = v;
+    emit configChanged();
+}
+void Backend::setQwen4PiLora(bool v) {
+    if (m_cfg.qwen4PiLora == v) return;
+    m_cfg.qwen4PiLora = v;
     emit configChanged();
 }
