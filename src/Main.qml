@@ -605,50 +605,37 @@ ApplicationWindow {
                         }
                     }
 
-                    Button {
-                        text: qsTr("Copy URL")
-                        flat: true
+                    OptionChip {
+                        label: qsTr("Copy URL")
                         implicitHeight: 32
-                        font.pixelSize: 11
-                        Material.roundedScale: theme.radius
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 350
-                        ToolTip.text: qsTr("Copy OpenAI-compatible API endpoint (%1)").arg(backend.apiUrl)
+                        tip: qsTr("Copy OpenAI-compatible API endpoint (%1)").arg(backend.apiUrl)
                         onClicked: backend.copyApiUrl()
                     }
 
-                    Button {
-                        text: backend.testingConnection ? qsTr("Testing…") : qsTr("Test")
-                        enabled: backend.serverState === "running" && !backend.testingConnection && !backend.busy
-                        flat: true
+                    OptionChip {
+                        label: backend.testingConnection ? qsTr("Testing…") : qsTr("Test")
                         implicitHeight: 32
-                        font.pixelSize: 11
-                        Material.roundedScale: theme.radius
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 350
-                        ToolTip.text: qsTr("Send a quick test request to verify the API responds")
+                        enabled: backend.serverState === "running" && !backend.testingConnection && !backend.busy
+                        tip: backend.serverState === "running"
+                             ? qsTr("Send a quick test request to verify the API responds")
+                             : qsTr("Start the server first to test the API")
                         onClicked: backend.testConnection()
                     }
 
-                    Button {
-                        text: qsTr("Save")
+                    OptionChip {
+                        label: qsTr("Save")
+                        implicitHeight: 32
                         enabled: backend.dirty && !backend.busy
-                        flat: true
-                        Material.roundedScale: theme.radius
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: qsTr("Save settings to disk without restarting the server (Ctrl+S)")
+                        tip: qsTr("Save settings to disk without restarting the server (Ctrl+S)")
                         onClicked: backend.save()
                     }
 
-                    Button {
-                        text: win.serverActive ? qsTr("Stop") : qsTr("Start")
+                    OptionChip {
+                        label: win.serverActive ? qsTr("Stop") : qsTr("Start")
+                        implicitHeight: 32
                         enabled: !backend.busy
-                        Material.roundedScale: theme.radius
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: win.serverActive ? qsTr("Stop the running model server (S)")
-                                                       : qsTr("Start the model server with saved settings (S)")
+                        tip: win.serverActive ? qsTr("Stop the running model server (S)")
+                                              : qsTr("Start the model server with saved settings (S)")
                         onClicked: {
                             if (win.serverActive)
                                 backend.stopServer()
@@ -657,25 +644,21 @@ ApplicationWindow {
                         }
                     }
 
-                    Button {
-                        text: backend.busy ? qsTr("Working…")
-                            : (win.serverActive ? qsTr("Apply && Restart") : qsTr("Save && Start"))
+                    OptionChip {
+                        label: backend.busy ? qsTr("Working…")
+                             : (win.serverActive ? qsTr("Apply & Restart") : qsTr("Save & Start"))
+                        implicitHeight: 32
                         enabled: !backend.busy
-                        highlighted: true
-                        Material.roundedScale: theme.radius
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: qsTr("Save your changes and launch the server with them (Space / Ctrl+R)")
+                        active: true
+                        tip: qsTr("Save your changes and launch the server with them (Space / Ctrl+R)")
                         onClicked: backend.applyAndRestart()
                     }
 
-                    ToolButton {
-                        text: "?"
-                        font.pixelSize: 14
-                        font.weight: Font.Bold
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: qsTr("Keyboard shortcuts (?)")
+                    OptionChip {
+                        label: "?"
+                        implicitWidth: 32
+                        implicitHeight: 32
+                        tip: qsTr("Keyboard shortcuts (?)")
                         onClicked: win.helpVisible = !win.helpVisible
                     }
                 }
@@ -714,12 +697,10 @@ ApplicationWindow {
                                 font.weight: Font.DemiBold
                             }
                             Item { Layout.fillWidth: true }
-                            Button {
-                                text: qsTr("Rescan")
-                                flat: true
+                            OptionChip {
+                                label: qsTr("Rescan")
                                 implicitHeight: 26
-                                font.pixelSize: 11
-                                Material.roundedScale: theme.radius
+                                tip: qsTr("Rescan ~/Work/models for checkpoints and add-ons")
                                 onClicked: backend.refreshModels()
                             }
                         }
@@ -881,15 +862,10 @@ ApplicationWindow {
                                 kind: "accent"
                             }
                             Item { Layout.fillWidth: true }
-                            Button {
-                                text: qsTr("+ Save")
-                                flat: true
+                            OptionChip {
+                                label: qsTr("+ Save")
                                 implicitHeight: 26
-                                font.pixelSize: 11
-                                Material.roundedScale: theme.radius
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 350
-                                ToolTip.text: qsTr("Save current settings as a reusable custom preset")
+                                tip: qsTr("Save current settings as a reusable custom preset")
                                 onClicked: {
                                     presetNameInput.text = ""
                                     win.savePresetOpen = true
@@ -1097,12 +1073,9 @@ ApplicationWindow {
 
                         Item { Layout.fillWidth: true }
 
-                        Button {
-                            text: qsTr("Reset Defaults")
-                            flat: true
-                            implicitHeight: 30
-                            font.pixelSize: 12
-                            Material.roundedScale: theme.radius
+                        OptionChip {
+                            label: qsTr("Reset Defaults")
+                            tip: qsTr("Reset all settings for the current model back to defaults")
                             onClicked: backend.resetDefaults()
                         }
                     }
@@ -2012,15 +1985,30 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 6
                                 TextField {
+                                    id: advSearchField
                                     Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    topPadding: 6
+                                    bottomPadding: 6
+                                    leftPadding: 10
+                                    rightPadding: 10
                                     placeholderText: qsTr("Search advanced settings… (e.g. ssd, kv, mtp, temp, port, prior)")
+                                    placeholderTextColor: "#707082"
+                                    color: "#ececf4"
                                     text: win.advFilter
                                     font.pixelSize: 12
                                     onTextChanged: win.advFilter = text
+                                    background: Rectangle {
+                                        radius: win.smallRadius
+                                        color: "#1a1a22"
+                                        border.width: 1
+                                        border.color: advSearchField.activeFocus ? theme.accent : win.borderColor
+                                    }
                                 }
                                 OptionChip {
                                     visible: win.advFilter.length > 0
                                     label: qsTr("Clear")
+                                    implicitHeight: 34
                                     onClicked: win.advFilter = ""
                                 }
                             }
@@ -2734,12 +2722,9 @@ ApplicationWindow {
                                         font.pixelSize: 11
                                         Layout.fillWidth: true
                                     }
-                                    Button {
-                                        text: qsTr("Copy")
-                                        flat: true
-                                        implicitHeight: 28
-                                        font.pixelSize: 11
-                                        Material.roundedScale: theme.radius
+                                    OptionChip {
+                                        label: qsTr("Copy")
+                                        implicitHeight: 26
                                         onClicked: backend.copyCommand()
                                     }
                                 }
@@ -2839,21 +2824,15 @@ ApplicationWindow {
                                             logFlick.contentY = logFlick.contentHeight - logFlick.height
                                     }
                                 }
-                                Button {
-                                    text: qsTr("Copy Log")
+                                OptionChip {
+                                    label: qsTr("Copy Log")
+                                    implicitHeight: 26
                                     enabled: backend.serverLog.length > 0
-                                    flat: true
-                                    implicitHeight: 28
-                                    font.pixelSize: 11
-                                    Material.roundedScale: theme.radius
                                     onClicked: backend.copyServerLog()
                                 }
-                                Button {
-                                    text: qsTr("Refresh")
-                                    flat: true
-                                    implicitHeight: 28
-                                    font.pixelSize: 11
-                                    Material.roundedScale: theme.radius
+                                OptionChip {
+                                    label: qsTr("Refresh")
+                                    implicitHeight: 26
                                     onClicked: backend.refreshStatus()
                                 }
                             }
